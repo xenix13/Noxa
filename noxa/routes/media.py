@@ -720,10 +720,16 @@ def register(app, ctx, x):
             if not (job.progressive and job.state == "preparing" and job.part and m and int(m.group(2)) < job.ready):
                 raise HTTPError(409, "Pas encore prêt")
             path = job.part
-        if not os.path.isfile(path) and job.state == "ready":
-            path = job.path  # preparation finished meanwhile: the file got its final name
         db.release()  # long transfer: no database connection meanwhile
-        resp = file_response(req, path)
+        try:
+            resp = file_response(req, path)
+        except FileNotFoundError:
+            # preparation finished meanwhile: the file is renamed to its final name just before the job turns
+            # "ready", so the state can still read "preparing" here
+            final = os.path.join(os.path.dirname(path), "video.mp4")
+            if path != job.part or not os.path.isfile(final):
+                raise
+            resp = file_response(req, final)
         resp.headers["Content-Type"] = "video/mp4"
         return resp
 
