@@ -1963,6 +1963,15 @@ class SeanceTest(unittest.TestCase):
         self.assertEqual(len(data), j["size"])
         if early:
             self.assertEqual(data[:len(early)], early)  # nothing rewritten afterwards
+        # the instant between the rename to the final name and the "ready" state: the part is still served
+        job = self.ctx.downloads.jobs[j["id"]]
+        saved = (job.state, job.part)
+        job.state, job.part = "preparing", os.path.join(os.path.dirname(job.path), "video.part.mp4")
+        try:
+            st, part, _ = self.admin.call("GET", f"/api/downloads/{j['id']}/file", raw=True, headers={"Range": "bytes=0-99"})
+        finally:
+            job.state, job.part = saved
+        self.assertEqual((st, part), (206, data[:100]))
         self.assertEqual(ffprobe_codec(data), "h264")
         self.admin.call("DELETE", f"/api/downloads/{j['id']}")
         # the dialog says what each quality costs: here, "auto" makes do with a copy
