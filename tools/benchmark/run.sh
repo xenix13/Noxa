@@ -4,6 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/xenix13/Noxa/main/tools/benchmark/run.sh | bash
 #
 # Short check run (about 10 minutes):  ... | bash -s -- --quick
+# Long benchmark on a real library (about a week):  ... | bash -s -- soak --movies <folder> --shows <folder>
 # It installs Docker and Python if they are missing, downloads bench.py next to it, and runs it.
 # Everything goes in /opt/noxa-bench (NOXA_BENCH_DIR to change it). The summary is printed at the end.
 set -euo pipefail
@@ -46,11 +47,21 @@ if ! command -v python3 >/dev/null; then
   apt-get update -qq && apt-get install -y -qq python3
 fi
 
-if [ -n "${NOXA_BENCH_SRC:-}" ]; then
-  cp "$NOXA_BENCH_SRC/bench.py" "$DIR/bench.py"  # local checkout (to test changes before they are pushed)
-else
-  say "Downloading the benchmark script"
-  curl -fsSL "$RAW/bench.py" -o "$DIR/bench.py"
+for f in bench.py soak.py; do
+  if [ -n "${NOXA_BENCH_SRC:-}" ]; then
+    cp "$NOXA_BENCH_SRC/$f" "$DIR/$f"  # local checkout (to test changes before they are pushed)
+  else
+    curl -fsSL "$RAW/$f" -o "$DIR/$f"
+  fi
+done
+
+if [ "${1:-}" = soak ]; then
+  shift
+  # Plex and Jellyfin keep a database and pictures for each title, and conversions write their segments
+  [ "$free_gb" -ge 30 ] || die "not enough disk space in $DIR for a real library: ${free_gb} GB free, 30 GB needed"
+  say "Long benchmark on a real library (about two days per server; the log shows each step)"
+  cd "$DIR"
+  exec python3 soak.py --work "$DIR/work-soak" "$@" > "$DIR/soak.log" 2>&1
 fi
 
 case " $* " in

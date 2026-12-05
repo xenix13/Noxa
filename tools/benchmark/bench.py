@@ -36,12 +36,12 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 IMAGES = {
-    "noxa": "ghcr.io/xenix13/noxa:4.2.0",
-    "jellyfin": "jellyfin/jellyfin:10.10.7",
-    "plex": "plexinc/pms-docker:1.43.5.11079-b3b13e506",
+    "noxa": "ghcr.io/xenix13/noxa:4.5.1",
+    "jellyfin": "jellyfin/jellyfin:10.11.11",
+    "plex": "plexinc/pms-docker:1.43.6.11212-fa660d0cd",
 }
 PORTS = {"noxa": 8420, "jellyfin": 8096, "plex": 32400}
-FFMPEG_IMAGE = "jellyfin/jellyfin:10.10.7"  # its ffmpeg builds the test library: nothing to install on the host
+FFMPEG_IMAGE = "jellyfin/jellyfin:10.11.11"  # its ffmpeg builds the test library: nothing to install on the host
 FFMPEG = "/usr/lib/jellyfin-ffmpeg/ffmpeg"
 USER, PASSWORD = "bench", "bench-pass-2026"
 MOVIES, SHOWS, SEASONS, EPISODES = 30, 3, 2, 8
@@ -109,36 +109,57 @@ class DockerSocket(http.client.HTTPConnection):
 
 
 class Sampler(threading.Thread):
-    """Reads the container's stats stream: one sample a second (CPU in % of one core, memory without cache)."""
+    """Reads the container's stats stream: one sample a second (CPU in % of one core, memory without cache).
+    Reconnects if the stream stops (container restarted). With `out`, each sample is also written to that CSV
+    as it comes, so that a long run loses nothing if it is interrupted."""
 
-    def __init__(self, container):
+    def __init__(self, container, out=None):
         super().__init__(daemon=True)
         self.container, self.samples, self.stop_flag = container, [], False
+        self.out = open(out, "a") if out else None
+        if self.out and self.out.tell() == 0:
+            self.out.write("time,cpu_percent_of_one_core,memory_mb\n")
 
     def run(self):
-        try:
-            c = DockerSocket()
-            c.request("GET", f"/containers/{self.container}/stats?stream=true")
-            r = c.getresponse()
-            while not self.stop_flag:
-                line = r.readline()
-                if not line:
-                    break
-                try:
-                    s = json.loads(line)
-                except ValueError:
-                    continue
-                cpu, pre = s.get("cpu_stats") or {}, s.get("precpu_stats") or {}
-                cd = (cpu.get("cpu_usage") or {}).get("total_usage", 0) - (pre.get("cpu_usage") or {}).get("total_usage", 0)
-                sd = cpu.get("system_cpu_usage", 0) - pre.get("system_cpu_usage", 0)
-                n = cpu.get("online_cpus") or len((cpu.get("cpu_usage") or {}).get("percpu_usage") or []) or 1
-                pct = cd / sd * n * 100 if sd > 0 and cd >= 0 else 0.0
-                m = s.get("memory_stats") or {}
-                st = m.get("stats") or {}
-                mem = m.get("usage", 0) - st.get("inactive_file", st.get("total_inactive_file", 0))
-                self.samples.append((time.time(), pct, max(0, mem)))
-        except Exception as e:  # the container went away: sampling simply stops
-            log(f"  (stats stopped: {e})")
+        last = None
+        while not self.stop_flag:
+            try:
+                self._stream()
+            except Exception as e:  # the container went away or restarted: try again a little later
+                if str(e) != last:  # said once, not every 5 s during a long outage
+                    log(f"  (stats interrupted: {e})")
+                last = str(e)
+            if not self.stop_flag:
+                time.sleep(5)
+
+    def _stream(self):
+        c = DockerSocket()
+        c.request("GET", f"/containers/{self.container}/stats?stream=true")
+        r = c.getresponse()
+        if r.status != 200:
+            raise Failed(f"stats: HTTP {r.status}")
+        while not self.stop_flag:
+            line = r.readline()
+            if not line:
+                return
+            try:
+                s = json.loads(line)
+            except ValueError:
+                continue
+            cpu, pre = s.get("cpu_stats") or {}, s.get("precpu_stats") or {}
+            cd = (cpu.get("cpu_usage") or {}).get("total_usage", 0) - (pre.get("cpu_usage") or {}).get("total_usage", 0)
+            sd = cpu.get("system_cpu_usage", 0) - pre.get("system_cpu_usage", 0)
+            n = cpu.get("online_cpus") or len((cpu.get("cpu_usage") or {}).get("percpu_usage") or []) or 1
+            pct = cd / sd * n * 100 if sd > 0 and cd >= 0 else 0.0
+            m = s.get("memory_stats") or {}
+            st = m.get("stats") or {}
+            mem = max(0, m.get("usage", 0) - st.get("inactive_file", st.get("total_inactive_file", 0)))
+            now = time.time()
+            self.samples.append((now, pct, mem))
+            if self.out:
+                self.out.write(f"{now:.1f},{pct:.1f},{mem / 2**20:.1f}\n")
+                if len(self.samples) % 60 == 0:
+                    self.out.flush()
 
     def window(self, t0, t1):
         return [(c, m) for t, c, m in self.samples if t0 <= t <= t1]
@@ -235,32 +256,76 @@ DIRECT_TITLES = ["Bench Movie 01 (1991)", "Bench Movie 04 (1994)", "Bench Movie 
 
 
 # ---------------------------------------------------------------------------------------------- servers
+# Each server class gives the same handful of operations through its own API, so that the short benchmark
+# (this file) and the long one (soak.py) drive the three servers the same way:
+#   setup(), add_libraries(), busy(), counts()            set up and scan
+#   movie_ids()                                           {file path in the container: item id} of the movies
+#   page_url(start, size), details_url(id), search_url(q) the requests of a user browsing
+#   direct_for(id), transcode_for(id, offset_s, session)  a playback: (url, headers, handle)
+#   heartbeat(handle, position_s), stop_play(handle)      what a player sends during and after playback
+VIDEO_CODECS = ["h264", "hevc", "av1", "vp9", "mpeg4", "mpeg2video", "vc1"]
+AUDIO_CODECS = ["aac", "ac3", "eac3", "dts", "truehd", "mp3", "flac", "opus", "vorbis"]
+
+
 class Server:
     name = ""
 
-    def __init__(self, work, media, cpus, memory):
+    def __init__(self, work, media, cpus, memory, movies_dir=None, shows_dir=None):
         self.work, self.media, self.cpus, self.memory = work, media, cpus, memory
+        self.movies_dir = movies_dir or f"{media}/movies"
+        self.shows_dir = shows_dir or f"{media}/shows"
         self.data = os.path.join(work, "data", self.name)
         self.base = f"http://127.0.0.1:{PORTS[self.name]}"
         self.container = f"bench-{self.name}"
+        self._ids = None
 
     def run_args(self):
         return []
 
-    def start(self):
+    def start(self, extra=()):
         docker("rm", "-f", self.container, check=False)
         shutil.rmtree(self.data, ignore_errors=True)
         os.makedirs(self.data)
         docker("run", "-d", "--name", self.container, "--network", "host", f"--cpus={self.cpus}",
-               f"--memory={self.memory}", "-v", f"{self.media}/movies:/media/movies:ro",
-               "-v", f"{self.media}/shows:/media/shows:ro", *self.run_args(), IMAGES[self.name])
+               f"--memory={self.memory}", "-v", f"{self.movies_dir}:/media/movies:ro",
+               "-v", f"{self.shows_dir}:/media/shows:ro", *extra, *self.run_args(), IMAGES[self.name])
 
     def stop(self):
         docker("rm", "-f", self.container, check=False)
 
+    def scanned(self, expected=None):
+        """Scan over: the server says so, and (short benchmark) every test title is listed."""
+        if self.busy():
+            return False
+        return expected is None or self.counts() == expected
+
+    def ids(self):
+        if self._ids is None:
+            self._ids = self.movie_ids()
+        return self._ids
+
+    def id_for(self, title):
+        return next(i for p, i in self.ids().items() if os.path.basename(p).startswith(title.split(" (")[0]))
+
+    # the short benchmark's requests and playbacks, by title of the generated library
+    def requests(self):
+        any_id = next(iter(self.ids().values()))
+        return [("library page (60 movies)", *self.page_url(0, 60)), ("movie details", *self.details_url(any_id))]
+
+    def direct_urls(self):
+        return [self.direct_for(self.id_for(t))[:2] for t in DIRECT_TITLES]
+
+    def transcode_url(self):
+        return self.transcode_for(self.id_for(MOVIE_FILE["hevc"]), 0, "bench")[:2]
+
 
 class Noxa(Server):
     name = "noxa"
+    # what a TV app's native player declares: 10-bit and multichannel audio included, like the files Jellyfin and
+    # Plex serve as they are
+    DIRECT_CAPS = {"video": VIDEO_CODECS + ["hevc10", "av1_10"], "audio": AUDIO_CODECS,
+                   "containers": ["matroska", "mp4", "mov", "avi"], "native": True, "multichannel": True}
+    CONVERT_CAPS = {"video": ["h264"], "audio": ["aac"], "containers": ["mp4"]}
 
     def run_args(self):
         os.chown(self.data, 1000, 1000)
@@ -270,7 +335,7 @@ class Noxa(Server):
         # Noxa's CSRF guard for anything but GET: X-Noxa since 4.5, X-Seance before (both sent: any version works)
         return {"Cookie": self.cookie, "X-Noxa": "1", "X-Seance": "1"}
 
-    def setup(self):
+    def setup(self, settings=None):
         wait_http(self.base + "/api/version", ok=(200, 401, 404))
         code_file = os.path.join(self.data, "setup-code.txt")
         for _ in range(60):
@@ -284,7 +349,7 @@ class Noxa(Server):
         with NO_PROXY.open(req, timeout=30) as r:
             self.cookie = "; ".join(c.split(";")[0] for c in r.headers.get_all("Set-Cookie") or [])
         # same as the others: no preview thumbnails (Plex makes them at night, Jellyfin not by default)
-        st, _ = call("PUT", self.base + "/api/admin/settings", {"trickplay": False}, self.h())
+        st, _ = call("PUT", self.base + "/api/admin/settings", {"trickplay": False, **(settings or {})}, self.h())
         if st != 200:
             raise Failed(f"settings: {st}")
 
@@ -295,54 +360,76 @@ class Noxa(Server):
                 raise Failed(f"library {name}: {st} {r}")
         call("POST", self.base + "/api/admin/scan", {}, self.h())
 
-    def scanned(self):
+    def busy(self):
         st, r = call("GET", self.base + "/api/admin/scan", headers=self.h())
-        if st != 200 or r.get("running"):
-            return False
+        return st != 200 or bool(r.get("running"))
+
+    def counts(self):
         st, r = call("GET", self.base + "/api/admin/libraries", headers=self.h())
-        counts = {l["name"]: l.get("counts", {}) for l in r["libraries"]}
-        done = counts.get("Movies", {}).get("movie") == MOVIES and \
-            counts.get("Shows", {}).get("episode") == SHOWS * SEASONS * EPISODES
-        if not done:
+        c = {l["name"]: l.get("counts", {}) for l in r["libraries"]}
+        return c.get("Movies", {}).get("movie", 0), c.get("Shows", {}).get("episode", 0)
+
+    def scanned(self, expected=None):
+        done = super().scanned(expected)
+        if not done and expected and not self.busy():
             # up to 4.1.x a library added during another scan waited for the next scan: ask for it, like a user would
             call("POST", self.base + "/api/admin/scan", {}, self.h())
         return done
 
-    def _ids(self):
+    def _lib(self):
         st, r = call("GET", self.base + "/api/admin/libraries", headers=self.h())
-        lib = next(l["id"] for l in r["libraries"] if l["name"] == "Movies")
-        st, r = call("GET", self.base + f"/api/libraries/{lib}/items?sort=title&size=100", headers=self.h())
-        return lib, {x["title"]: x["id"] for x in r["items"]}
+        return next(l["id"] for l in r["libraries"] if l["name"] == "Movies")
 
-    def requests(self):
-        lib, ids = self._ids()
-        any_id = ids[next(iter(ids))]
-        return [("library page (60 movies)", self.base + f"/api/libraries/{lib}/items?sort=title&size=60", self.h()),
-                ("movie details", self.base + f"/api/items/{any_id}", self.h())]
+    def movie_ids(self):
+        lib, out, start = self._lib(), {}, 0
+        while True:
+            st, r = call("GET", self.base + f"/api/libraries/{lib}/items?sort=title&size=200&start={start}", headers=self.h())
+            items = r.get("items") or []
+            for x in items:
+                st, d = call("GET", self.base + f"/api/items/{x['id']}", headers=self.h())
+                if st == 200 and d.get("path"):
+                    out[d["path"]] = x["id"]
+            if len(items) < 200:
+                return out
+            start += 200
 
-    def _play(self, title, caps, quality="original"):
-        _, ids = self._ids()
-        tid = next(v for k, v in ids.items() if k.startswith(title.split(" (")[0]))
-        st, p = call("POST", self.base + "/api/play", {"id": tid, "caps": caps, "quality": quality}, self.h())
+    def page_url(self, start, size):
+        if not hasattr(self, "lib"):
+            self.lib = self._lib()
+        return self.base + f"/api/libraries/{self.lib}/items?sort=title&size={size}&start={start}", self.h()
+
+    def details_url(self, item):
+        return self.base + f"/api/items/{item}", self.h()
+
+    def search_url(self, q):
+        return self.base + "/api/search?" + urllib.parse.urlencode({"q": q}), self.h()
+
+    def _play(self, item, caps, quality, offset_s=0):
+        st, p = call("POST", self.base + "/api/play", {"id": item, "caps": caps, "quality": quality,
+                                                         "offset": int(offset_s * 1000)}, self.h())
         if st != 200:
-            raise Failed(f"play: {st} {p}")
+            raise Failed(f"play: {st} {str(p)[:200]}")
         return p
 
-    def direct_urls(self):
-        caps = {"video": ["h264", "hevc"], "audio": ["aac", "ac3"], "containers": ["matroska", "mp4"], "native": True}
-        out = []
-        for t in DIRECT_TITLES:
-            p = self._play(t, caps)
-            if p["mode"] != "direct":
-                raise Failed(f"expected direct play, got {p['mode']}")
-            out.append((self.base + p["url"], self.h()))
-        return out
+    def direct_for(self, item):
+        p = self._play(item, self.DIRECT_CAPS, "original")
+        if p["mode"] != "direct":
+            raise Failed(f"expected direct play, got {p['mode']}")
+        return self.base + p["url"], self.h(), {"id": item, "stream": p.get("stream"), "duration": p.get("duration")}
 
-    def transcode_url(self):
-        p = self._play(MOVIE_FILE["hevc"], {"video": ["h264"], "audio": ["aac"], "containers": ["mp4"]}, "720p")
+    def transcode_for(self, item, offset_s, session):
+        p = self._play(item, self.CONVERT_CAPS, "720p", offset_s)
         if p["mode"] != "transcode":
             raise Failed(f"expected a conversion, got {p['mode']}")
-        return self.base + p["url"], self.h()
+        return self.base + p["url"], self.h(), {"id": item, "stream": p.get("stream"), "duration": p.get("duration")}
+
+    def heartbeat(self, handle, position_s):
+        call("POST", self.base + "/api/progress", {"id": handle["id"], "stream": handle["stream"], "state": "playing",
+                                                   "position": int(position_s * 1000),
+                                                   "duration": handle.get("duration") or 0}, self.h(), timeout=20)
+
+    def stop_play(self, handle):
+        call("POST", self.base + "/api/stop", {"stream": handle["stream"]}, self.h(), timeout=20)
 
 
 class Jellyfin(Server):
@@ -356,7 +443,7 @@ class Jellyfin(Server):
     def h(self):
         return {"Authorization": f'{self.AUTH}, Token="{self.token}"'}
 
-    def setup(self):
+    def setup(self, settings=None):
         wait_http(self.base + "/System/Info/Public")
         for _ in range(60):  # the wizard answers a little after the server
             if call("GET", self.base + "/Startup/User")[0] == 200:
@@ -390,43 +477,68 @@ class Jellyfin(Server):
             if st not in (200, 204):
                 raise Failed(f"library {name}: {st} {r}")
 
-    def scanned(self):
+    def busy(self):
         st, r = call("GET", self.base + "/ScheduledTasks?isHidden=false", headers=self.h())
-        if st != 200 or any(t.get("Key") == "RefreshLibrary" and t.get("State") != "Idle" for t in r):
-            return False
+        return st != 200 or any(t.get("Key") == "RefreshLibrary" and t.get("State") != "Idle" for t in r)
+
+    def counts(self):
         st, c = call("GET", self.base + "/Items/Counts", headers=self.h())
-        return st == 200 and c.get("MovieCount") == MOVIES and c.get("EpisodeCount") == SHOWS * SEASONS * EPISODES
+        return (c.get("MovieCount", 0), c.get("EpisodeCount", 0)) if st == 200 else (0, 0)
 
-    def _movies(self):
+    def _lib(self):
         st, views = call("GET", self.base + f"/UserViews?userId={self.uid}", headers=self.h())
-        lib = next(v["Id"] for v in views["Items"] if v["Name"] == "Movies")
-        q = (f"/Users/{self.uid}/Items?ParentId={lib}&IncludeItemTypes=Movie&Recursive=true&SortBy=SortName"
-             "&SortOrder=Ascending&Fields=PrimaryImageAspectRatio&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb")
-        st, r = call("GET", self.base + q + "&Limit=100", headers=self.h())
-        return lib, q, {x["Name"]: x["Id"] for x in r["Items"]}
+        return next(v["Id"] for v in views["Items"] if v["Name"] == "Movies")
 
-    def requests(self):
-        lib, q, ids = self._movies()
-        any_id = ids[next(iter(ids))]
-        return [("library page (60 movies)", self.base + q + "&StartIndex=0&Limit=60", self.h()),
-                ("movie details", self.base + f"/Users/{self.uid}/Items/{any_id}", self.h())]
+    def _query(self):
+        if not hasattr(self, "lib"):
+            self.lib = self._lib()
+        # /Items?userId= works on 10.10 and 10.11 (/Users/{id}/Items is the older form)
+        return (f"/Items?userId={self.uid}&ParentId={self.lib}&IncludeItemTypes=Movie&Recursive=true&SortBy=SortName"
+                "&SortOrder=Ascending&Fields=PrimaryImageAspectRatio&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb")
 
-    def _id(self, title):
-        _, _, ids = self._movies()
-        return next(v for k, v in ids.items() if k.startswith(title.split(" (")[0]))
+    def movie_ids(self):
+        st, r = call("GET", self.base + self._query() + "&Fields=Path", headers=self.h(), timeout=300)
+        return {x["Path"]: x["Id"] for x in r["Items"] if x.get("Path")}
 
-    def direct_urls(self):
-        return [(self.base + f"/Videos/{self._id(t)}/stream?static=true&MediaSourceId={self._id(t)}&api_key={self.token}", {})
-                for t in DIRECT_TITLES]
+    def page_url(self, start, size):
+        return self.base + self._query() + f"&StartIndex={start}&Limit={size}", self.h()
 
-    def transcode_url(self):
-        i = self._id(MOVIE_FILE["hevc"])
-        q = urllib.parse.urlencode({"MediaSourceId": i, "VideoCodec": "h264", "AudioCodec": "aac", "MaxHeight": 720,
+    def details_url(self, item):
+        return self.base + f"/Items/{item}?userId={self.uid}", self.h()
+
+    def search_url(self, q):
+        return self.base + "/Items?" + urllib.parse.urlencode({
+            "userId": self.uid, "searchTerm": q, "Recursive": "true", "Limit": 24,
+            "IncludeItemTypes": "Movie,Series,Episode", "Fields": "PrimaryImageAspectRatio"}), self.h()
+
+    def direct_for(self, item):
+        url = self.base + f"/Videos/{item}/stream?static=true&MediaSourceId={item}&api_key={self.token}"
+        return url, {}, {"id": item, "session": f"direct-{time.time_ns()}", "method": "DirectPlay"}
+
+    def transcode_for(self, item, offset_s, session):
+        q = urllib.parse.urlencode({"MediaSourceId": item, "VideoCodec": "h264", "AudioCodec": "aac", "MaxHeight": 720,
                                     "VideoBitrate": 4000000, "AudioBitrate": 192000, "MaxStreamingBitrate": 4200000,
                                     "TranscodingMaxAudioChannels": 2, "SegmentContainer": "ts", "MinSegments": 1,
-                                    "BreakOnNonKeyFrames": "true", "PlaySessionId": "bench", "DeviceId": "noxa-bench",
-                                    "api_key": self.token})
-        return self.base + f"/Videos/{i}/master.m3u8?{q}", {}
+                                    "BreakOnNonKeyFrames": "true",
+                                    "PlaySessionId": session, "DeviceId": f"noxa-bench-{session}", "api_key": self.token})
+        # a seek is a request for a later segment of the same playlist, like its web player does (since 10.11,
+        # StartTimeTicks on an HLS playlist makes every segment request fail)
+        return (self.base + f"/Videos/{item}/master.m3u8?{q}", {},
+                {"id": item, "session": session, "device": f"noxa-bench-{session}", "method": "Transcode",
+                 "skip_s": offset_s})
+
+    def heartbeat(self, handle, position_s):
+        call("POST", self.base + "/Sessions/Playing/Progress",
+             {"ItemId": handle["id"], "MediaSourceId": handle["id"], "PlaySessionId": handle["session"],
+              "PositionTicks": int(position_s * 10**7), "IsPaused": False, "PlayMethod": handle["method"]},
+             self.h(), timeout=20)
+
+    def stop_play(self, handle):
+        if handle.get("device"):
+            call("DELETE", self.base + "/Videos/ActiveEncodings?" + urllib.parse.urlencode(
+                {"deviceId": handle["device"], "playSessionId": handle["session"]}), headers=self.h(), timeout=20)
+        call("POST", self.base + "/Sessions/Playing/Stopped",
+             {"ItemId": handle["id"], "MediaSourceId": handle["id"], "PlaySessionId": handle["session"]}, self.h(), timeout=20)
 
 
 class Plex(Server):
@@ -440,7 +552,7 @@ class Plex(Server):
         return ["-v", f"{self.data}:/config", "-v", f"{self.data}/transcode:/transcode", "-e", "PLEX_UID=0", "-e", "PLEX_GID=0",
                 "-e", "TZ=UTC"]
 
-    def setup(self):
+    def setup(self, settings=None):
         wait_http(self.base + "/identity")
         for _ in range(150):  # until its plug-ins are ready ("startState" disappears from /identity)
             st, r = call("GET", self.base + "/identity", headers=self.H)
@@ -467,44 +579,84 @@ class Plex(Server):
         st, r = call("GET", self.base + "/library/sections", headers=self.H)
         return {d["title"]: d for d in r["MediaContainer"].get("Directory", [])}
 
-    def scanned(self):
+    def busy(self):
         secs = self._sections()
-        if len(secs) < 2 or any(d.get("refreshing") for d in secs.values()):
-            return False
-        st, m = call("GET", self.base + f"/library/sections/{secs['Movies']['key']}/all", headers=self.H)
-        st, e = call("GET", self.base + f"/library/sections/{secs['Shows']['key']}/all?type=4", headers=self.H)
-        return m["MediaContainer"].get("size") == MOVIES and e["MediaContainer"].get("size") == SHOWS * SEASONS * EPISODES
+        return len(secs) < 2 or any(d.get("refreshing") for d in secs.values())
 
-    def _movies(self):
-        key = self._sections()["Movies"]["key"]
-        st, r = call("GET", self.base + f"/library/sections/{key}/all", headers=self.H)
-        return key, {x["title"]: x for x in r["MediaContainer"]["Metadata"]}
+    def _total(self, path):
+        st, r = call("GET", self.base + path + "X-Plex-Container-Start=0&X-Plex-Container-Size=0", headers=self.H)
+        mc = r["MediaContainer"] if st == 200 and isinstance(r, dict) else {}
+        if "totalSize" in mc:
+            return mc["totalSize"]
+        st, r = call("GET", self.base + path.rstrip("?&"), headers=self.H, timeout=300)
+        return r["MediaContainer"].get("size", 0)
 
-    def requests(self):
-        key, items = self._movies()
-        rk = items[next(iter(items))]["ratingKey"]
-        return [("library page (60 movies)", self.base + f"/library/sections/{key}/all?sort=titleSort"
-                                             "&X-Plex-Container-Start=0&X-Plex-Container-Size=60", self.H),
-                ("movie details", self.base + f"/library/metadata/{rk}", self.H)]
+    def counts(self):
+        secs = self._sections()
+        if "Movies" not in secs or "Shows" not in secs:
+            return 0, 0
+        return (self._total(f"/library/sections/{secs['Movies']['key']}/all?"),
+                self._total(f"/library/sections/{secs['Shows']['key']}/all?type=4&"))
 
-    def _item(self, title):
-        _, items = self._movies()
-        return next(v for k, v in items.items() if k.startswith(title.split(" (")[0]))
+    def movie_ids(self):
+        self.key = self._sections()["Movies"]["key"]
+        st, r = call("GET", self.base + f"/library/sections/{self.key}/all", headers=self.H, timeout=300)
+        out, self.parts = {}, {}
+        for x in r["MediaContainer"].get("Metadata", []):
+            part = x["Media"][0]["Part"][0]
+            out[part["file"]] = x["ratingKey"]
+            self.parts[x["ratingKey"]] = part["key"]
+        return out
 
-    def direct_urls(self):
-        return [(self.base + self._item(t)["Media"][0]["Part"][0]["key"], {"X-Plex-Client-Identifier": "noxa-bench"})
-                for t in DIRECT_TITLES]
+    def page_url(self, start, size):
+        if not hasattr(self, "key"):
+            self.key = self._sections()["Movies"]["key"]
+        return (self.base + f"/library/sections/{self.key}/all?sort=titleSort&X-Plex-Container-Start={start}"
+                f"&X-Plex-Container-Size={size}", self.H)
 
-    def transcode_url(self):
-        rk = self._item(MOVIE_FILE["hevc"])["ratingKey"]
-        q = urllib.parse.urlencode({"path": f"/library/metadata/{rk}", "mediaIndex": 0, "partIndex": 0, "protocol": "hls",
+    def details_url(self, item):
+        return self.base + f"/library/metadata/{item}", self.H
+
+    def search_url(self, q):
+        return self.base + "/hubs/search?" + urllib.parse.urlencode({"query": q, "limit": 10}), self.H
+
+    def _client(self, session):
+        # one client identifier per playback: Plex stops a client's previous transcode when it starts a new one
+        return {**{k: v for k, v in self.H.items() if k != "Accept"}, "X-Plex-Client-Identifier": f"noxa-bench-{session}"}
+
+    def direct_for(self, item):
+        self.ids()
+        session = f"direct-{time.time_ns()}"
+        return (self.base + self.parts[item], self._client(session),
+                {"id": item, "session": session, "client": self._client(session)})
+
+    def transcode_for(self, item, offset_s, session):
+        client = self._client(session)
+        q = urllib.parse.urlencode({"path": f"/library/metadata/{item}", "mediaIndex": 0, "partIndex": 0, "protocol": "hls",
                                     "directPlay": 0, "directStream": 0, "directStreamAudio": 0, "fastSeek": 1,
-                                    "videoResolution": "1280x720", "maxVideoBitrate": 4000, "videoQuality": 100,
-                                    "session": "noxa-bench", "X-Plex-Session-Identifier": "noxa-bench",
+                                    "offset": int(offset_s), "videoResolution": "1280x720", "maxVideoBitrate": 4000,
+                                    "videoQuality": 100, "session": session, "X-Plex-Session-Identifier": session,
                                     "X-Plex-Client-Profile-Extra": "add-transcode-target(type=videoProfile&context=streaming"
                                                                    "&protocol=hls&container=mpegts&videoCodec=h264&audioCodec=aac)",
-                                    **{k: v for k, v in self.H.items() if k.startswith("X-Plex")}})
-        return self.base + f"/video/:/transcode/universal/start.m3u8?{q}", {k: v for k, v in self.H.items() if k != "Accept"}
+                                    **client})
+        return (self.base + f"/video/:/transcode/universal/start.m3u8?{q}", client,
+                {"id": item, "session": session, "client": client})
+
+    def _timeline(self, handle, state, position_s):
+        q = urllib.parse.urlencode({"ratingKey": handle["id"], "key": f"/library/metadata/{handle['id']}", "state": state,
+                                    "time": int(position_s * 1000), **handle["client"]})
+        call("GET", self.base + f"/:/timeline?{q}", headers=handle["client"], timeout=20)
+
+    def heartbeat(self, handle, position_s):
+        self._timeline(handle, "playing", position_s)
+
+    def stop_play(self, handle):
+        if handle["session"].startswith("direct-"):
+            self._timeline(handle, "stopped", 0)
+            return
+        call("GET", self.base + "/video/:/transcode/universal/stop?" + urllib.parse.urlencode(
+            {"session": handle["session"], **handle["client"]}), headers=handle["client"], timeout=20)
+        self._timeline(handle, "stopped", 0)
 
 
 SERVERS = {"noxa": Noxa, "jellyfin": Jellyfin, "plex": Plex}
@@ -603,7 +755,7 @@ def bench_server(cls, args, outdir):
         log("  scanning the library")
         t0 = time.time()
         s.add_libraries()
-        while not s.scanned():
+        while not s.scanned((MOVIES, SHOWS * SEASONS * EPISODES)):
             if time.time() - t0 > 1800:
                 raise Failed("scan not finished after 30 minutes")
             time.sleep(1)
@@ -636,7 +788,9 @@ def bench_server(cls, args, outdir):
         urls = s.direct_urls()
         results, threads = [], []
         t4 = time.time()
-        for url, h in urls:
+        for k, (url, h) in enumerate(urls):
+            if k:
+                time.sleep(0.5)  # not in the same millisecond: Jellyfin fails some requests when they are
             th = threading.Thread(target=stream_reader, args=(url, h, 8e6 / 8 * 1.1, args.play, results))
             th.start()
             threads.append(th)
