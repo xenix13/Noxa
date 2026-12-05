@@ -6,7 +6,7 @@ Compares Noxa, Jellyfin and Plex on the same machine, with the same test library
 
 ## Run it on Proxmox VE (simplest)
 
-On the Proxmox host, as root, create a ready-to-use VM. It's a Debian 12 VM with 4 cores, 8 GB and 24 GB, and the script installs Docker, the three servers and the test library in it, which takes 15 to 25 minutes:
+On the Proxmox host, as root, create a ready-to-use VM. It's a Debian 12 VM with 6 cores, 12 GB and 64 GB (enough for the long benchmark too), and the script installs Docker, the three servers and the test library in it, which takes 15 to 25 minutes:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/xenix13/Noxa/main/tools/benchmark/proxmox-vm.sh -o noxa-bench-vm.sh
@@ -46,7 +46,48 @@ curl -fsSL https://raw.githubusercontent.com/xenix13/Noxa/main/tools/benchmark/r
 
 Afterwards, `rm -rf /opt/noxa-bench && docker image prune -a` frees the space.
 
-## What is measured
+## Long benchmark on your own library (about a week)
+
+The short run uses a generated library. The long one uses your real files, gives each server about two days, and
+adds load tests and an endurance test. On Proxmox, with the VM above, the movies and shows are read from SMB shares
+of your NAS, mounted read-only in the VM:
+
+```bash
+bash noxa-bench-vm.sh soak //192.168.1.10/Movies //192.168.1.10/Shows   # asks for the NAS login
+bash noxa-bench-vm.sh status    # current server and step, last log lines
+bash noxa-bench-vm.sh results   # copies the results so far to /root/noxa-bench/results/ on the host
+bash noxa-bench-vm.sh stop      # stops it (the results so far stay)
+```
+
+The NAS login is kept only in the VM, in a file only root can read. `HOURS=24 bash noxa-bench-vm.sh soak ...`
+gives each server 24 hours instead of 48. On another machine, mount the library yourself and run
+`curl -fsSL .../run.sh | bash -s -- soak --movies /path/movies --shows /path/shows` (30 GB free needed).
+`--quick` checks the whole chain in about 45 minutes per server.
+
+Each server in turn, alone, limited to **4 CPUs and 8 GB** (`--cpus`, `--memory`), software conversion only, with
+the system cache emptied before it starts:
+
+| Step | Measure |
+|---|---|
+| Scan | Time until the movie and episode counts stop changing (at most 12 h); CPU and memory |
+| Background work | Time until the CPU averages under 5 % over 60 s (at most 3 h) |
+| Idle | CPU and memory over 1 hour |
+| Response times | 300 requests each, one at a time: library page, movie details, search (median, p95, p99) |
+| Browsing under load | 1, 5, 10, 25 and 50 users browsing without pause for 3 minutes: requests/s, p95, errors |
+| Direct play under load | 1, 3, 5, 10 and 20 players reading different files at 20 Mbit/s: how many keep up, first byte, CPU |
+| Conversion, one at a time | 5 files of 1080p or more (HEVC first) to H.264 720p: time to the first segment at the start and after a seek to 40 %, speed |
+| Conversion under load | 1, 2, 3, 4 and 6 conversions at once: slowest speed, how many hold real time |
+| Endurance | The rest of the two days in one-hour cycles: 45 minutes with 2 players, 1 conversion and 1 user browsing, then 15 quiet minutes; a probe request every 5 minutes. Errors, latency drift, memory trend (MB/day), restarts, out-of-memory kills |
+
+The movies used for playback are a random sample of 60 movies (same seed, same files for every server), chosen with
+ffprobe: MKV/MP4 with H.264 or HEVC for direct play, 1080p or more for conversion, all longer than 10 minutes.
+Noxa's limits on simultaneous playbacks and conversions (6 and 2 by default) are raised to their maximum, since
+Jellyfin and Plex have none.
+
+**What the results contain:** counts, total size, and the codecs and resolutions of the sample. No title, file name
+or path is written to `summary.md` or `results.json`. The raw samples are in `samples-<server>.csv`.
+
+## What is measured (short run)
 
 Each server runs alone, in a container limited with `--cpus` and `--memory` (2 CPUs and 4 GB by default), with the library mounted read-only.
 
