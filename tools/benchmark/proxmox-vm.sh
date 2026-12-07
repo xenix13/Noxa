@@ -6,8 +6,14 @@
 #   bash proxmox-vm.sh quick    same, short run to check that everything works (about 10 minutes)
 #   bash proxmox-vm.sh delete   remove the VM and its files
 #
-# Settings (environment variables): VMID, STORAGE (VM disk), BRIDGE (vmbr0), CORES (4), MEMORY (8192 MB),
-# DISK (24G), NOXA_BENCH_BRANCH (main). Nothing else on the host is changed, except that the "local" storage is
+# Long benchmark on your real library (about a week, two days per server), from SMB shares of your NAS:
+#   bash proxmox-vm.sh soak //NAS/Media/Movies //NAS/Media/Shows   asks the NAS login, mounts them read-only, starts
+#   bash proxmox-vm.sh status    what it is doing now
+#   bash proxmox-vm.sh results   copy the results so far to this host
+#   bash proxmox-vm.sh stop      stop it early
+#
+# Settings (environment variables): VMID, STORAGE (VM disk), BRIDGE (vmbr0), CORES (6), MEMORY (12288 MB),
+# DISK (64G), HOURS (48 per server, long benchmark), NOXA_BENCH_BRANCH (main). Nothing else on the host is changed, except that the "local" storage is
 # allowed to hold cloud-init "snippets" if no storage does yet.
 set -euo pipefail
 
@@ -74,7 +80,7 @@ create() {
   snip_dir=$(pvesh get "/storage/$SNIP" --output-format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["path"])')/snippets
   mkdir -p "$snip_dir"
 
-  say "VM $VMID: ${CORES:-4} cores, ${MEMORY:-8192} MB, ${DISK:-24G} on $STORAGE, network $BRIDGE"
+  say "VM $VMID: ${CORES:-6} cores, ${MEMORY:-12288} MB, ${DISK:-64G} on $STORAGE, network $BRIDGE"
   [ -f "$KEY" ] || ssh-keygen -q -t ed25519 -N "" -C noxa-bench -f "$KEY"
 
   img="$HOME_DIR/debian-12-genericcloud-amd64.qcow2"
@@ -92,7 +98,7 @@ ssh_pwauth: false
 ssh_authorized_keys:
   - $(cat "$KEY.pub")
 package_update: true
-packages: [qemu-guest-agent, curl, ca-certificates, python3]
+packages: [qemu-guest-agent, curl, ca-certificates, python3, cifs-utils]
 runcmd:
   - systemctl enable --now qemu-guest-agent
   - curl -fsSL $RUN_URL -o /usr/local/bin/noxa-bench
@@ -101,11 +107,11 @@ runcmd:
 EOF
 
   say "Creating the VM"
-  qm create "$VMID" --name "$NAME" --ostype l26 --cpu host --cores "${CORES:-4}" --memory "${MEMORY:-8192}" \
+  qm create "$VMID" --name "$NAME" --ostype l26 --cpu host --cores "${CORES:-6}" --memory "${MEMORY:-12288}" \
     --net0 "virtio,bridge=$BRIDGE" --scsihw virtio-scsi-single --agent enabled=1 --serial0 socket --vga serial0
   echo "$VMID" > "$HOME_DIR/vmid"
   qm set "$VMID" --scsi0 "$STORAGE:0,import-from=$img" >/dev/null
-  qm resize "$VMID" scsi0 "${DISK:-24G}" >/dev/null
+  qm resize "$VMID" scsi0 "${DISK:-64G}" >/dev/null
   qm set "$VMID" --ide2 "$STORAGE:cloudinit" --boot order=scsi0 --ipconfig0 ip=dhcp \
     --cicustom "user=$SNIP:snippets/noxa-bench-user.yaml" >/dev/null
   qm start "$VMID"
@@ -171,10 +177,104 @@ delete() {
   echo "The results stay in $HOME_DIR/results; rm -rf $HOME_DIR removes everything."
 }
 
+# ------------------------------------------------------------------------------------------------- soak
+vm_ready() {
+  local id ip
+  id=$(vmid)
+  [ -n "$id" ] || die "no benchmark VM yet: run 'bash proxmox-vm.sh' first"
+  [ "$(qm status "$id" | awk '{print $2}')" = running ] || qm start "$id" >/dev/null
+  ip=$(wait_ip "$id")
+  "${SSH[@]}" "root@$ip" test -f /var/lib/noxa-bench-ready || die "the VM is not ready yet: run 'bash proxmox-vm.sh' again later"
+  echo "$ip"
+}
+
+soak() {
+  local ip movies="${1:-}" shows="${2:-}" user pass
+  [ -n "$movies" ] && [ -n "$shows" ] || die "usage: bash proxmox-vm.sh soak //NAS/share/Movies //NAS/share/Shows"
+  shift 2
+  ip=$(vm_ready)
+  if "${SSH[@]}" "root@$ip" systemctl is-active --quiet noxa-bench-soak; then
+    die "a long benchmark is already running: 'bash proxmox-vm.sh status' to follow it, 'stop' to stop it"
+  fi
+  free=$("${SSH[@]}" "root@$ip" "df -Pk /opt | awk 'NR==2 {print int(\$4 / 1048576)}'")
+  [ "$free" -ge 30 ] || die "only ${free} GB free in the VM, 30 GB needed: recreate it with a bigger disk (delete, then DISK=64G bash proxmox-vm.sh)"
+  say "NAS login for the shares (kept only in the VM, in a file only root can read; the shares are mounted read-only)"
+  read -rp "User name: " user
+  read -rsp "Password: " pass; echo
+  printf 'username=%s\npassword=%s\n' "$user" "$pass" | "${SSH[@]}" "root@$ip" 'umask 077; cat > /root/.noxa-bench-smb'
+  say "Mounting the shares in the VM"
+  "${SSH[@]}" "root@$ip" "MOVIES=$(printf %q "$movies") SHOWS=$(printf %q "$shows") bash -s" <<'MOUNT' || die "the shares could not be mounted (address, share name or login?)"
+set -e
+command -v mount.cifs >/dev/null || { apt-get update -qq && apt-get install -y -qq cifs-utils; }
+sed -i '/noxa-bench/d' /etc/fstab
+for kind in movies shows; do
+  src=$MOVIES; [ "$kind" = shows ] && src=$SHOWS
+  mkdir -p "/mnt/noxa-bench/$kind"
+  umount "/mnt/noxa-bench/$kind" 2>/dev/null || true
+  echo "${src// /\\040} /mnt/noxa-bench/$kind cifs ro,credentials=/root/.noxa-bench-smb,uid=0,gid=0,file_mode=0444,dir_mode=0555,iocharset=utf8,nofail,_netdev 0 0" >> /etc/fstab
+  mount "/mnt/noxa-bench/$kind"
+  n=$(find "/mnt/noxa-bench/$kind" -maxdepth 3 -type f | head -50 | wc -l)
+  [ "$n" -gt 0 ] || { echo "nothing found in $src"; exit 1; }
+  echo "  $src: mounted read-only"
+done
+MOUNT
+  say "Starting the long benchmark (about $(( ${HOURS:-48} * 3 / 24 )) days). It runs on its own: you can close this window."
+  "${SSH[@]}" "root@$ip" "curl -fsSL $RUN_URL -o /usr/local/bin/noxa-bench && chmod +x /usr/local/bin/noxa-bench &&
+    systemctl reset-failed noxa-bench-soak 2>/dev/null; systemd-run --unit noxa-bench-soak --collect \
+    --setenv=NOXA_BENCH_BRANCH=$BRANCH /usr/local/bin/noxa-bench soak --movies /mnt/noxa-bench/movies \
+    --shows /mnt/noxa-bench/shows --hours ${HOURS:-48} $*" >/dev/null
+  sleep 30
+  status
+  echo
+  echo "Follow it with: bash proxmox-vm.sh status    Results so far: bash proxmox-vm.sh results"
+}
+
+status() {
+  local ip
+  ip=$(vm_ready)
+  "${SSH[@]}" "root@$ip" bash -s <<'STATUS'
+state=$(systemctl is-active noxa-bench-soak 2>/dev/null || true)
+echo "Long benchmark: ${state:-not running}"
+d=$(ls -td /opt/noxa-bench/results/soak-*/ 2>/dev/null | head -1)
+if [ -n "$d" ] && [ -f "$d/status.json" ]; then
+  python3 - "$d/status.json" <<'PY'
+import json, sys
+s = json.load(open(sys.argv[1]))
+print(f"Server: {s.get('server') or '-'}, step: {s.get('step')} (this server until {s.get('ends', '-')}; updated {s.get('updated')})")
+PY
+fi
+echo "Last lines of the log:"
+tail -6 /opt/noxa-bench/soak.log 2>/dev/null | sed 's/^/  /'
+STATUS
+}
+
+results() {
+  local ip latest dest
+  ip=$(vm_ready)
+  latest=$("${SSH[@]}" "root@$ip" 'ls -td /opt/noxa-bench/results/soak-*/ 2>/dev/null | head -1')
+  [ -n "$latest" ] || die "no long benchmark results in the VM yet"
+  dest="$HOME_DIR/results/$(basename "$latest")"
+  mkdir -p "$dest"
+  scp -q -i "$KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR "root@$ip:$latest*" "$dest/"
+  say "Results so far copied to $dest"
+  echo "Send me $dest/summary.md and results.json (the CSV files are the raw samples)."
+}
+
+stop_soak() {
+  local ip
+  ip=$(vm_ready)
+  "${SSH[@]}" "root@$ip" 'systemctl stop noxa-bench-soak 2>/dev/null; for c in noxa jellyfin plex; do docker rm -f bench-$c >/dev/null 2>&1; done; true'
+  echo "Stopped. The results so far stay in the VM: bash proxmox-vm.sh results"
+}
+
 case "${1:-create}" in
   create) create ;;
   run) run ;;
   quick) run --quick ;;
+  soak) shift; soak "$@" ;;
+  status) status ;;
+  results) results ;;
+  stop) stop_soak ;;
   delete) delete ;;
-  *) die "unknown command '$1' (create, run, quick or delete)" ;;
+  *) die "unknown command '$1' (create, run, quick, soak, status, results, stop or delete)" ;;
 esac
