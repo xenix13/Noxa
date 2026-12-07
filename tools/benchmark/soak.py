@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Long benchmark on a real library: Noxa, Jellyfin and Plex, one after the other, about two days each.
 
-python3 soak.py --movies /mnt/library/movies --shows /mnt/library/shows [--hours 48] [--quick]
+python3 soak.py --movies /mnt/library/movies --shows /mnt/library/shows [/mnt/library/anime ...] [--hours 48] [--quick]
 
 Same machine, same limits (--cpus / --memory, 4 and 8g by default), the same library mounted read-only, online
 metadata and preview thumbnails off, software conversion only. For each server, in turn:
@@ -92,13 +92,13 @@ def ffprobe(root, path):
         return None
 
 
-def survey(movies_dir, shows_dir, seed, sample_size, min_duration=600):
+def survey(movies_dir, shows_dirs, seed, sample_size, min_duration=600):
     """Counts and size of the library, and a random sample of movies probed with ffprobe: the files to play.
     Paths stay in memory (to find each server's ids); only numbers go to the results."""
     log("Reading the library (file list and size)")
     files = {"movies": [], "shows": []}
     size = 0
-    for key, root in (("movies", movies_dir), ("shows", shows_dir)):
+    for key, root in [("movies", movies_dir)] + [("shows", d) for d in shows_dirs]:
         for d, _, names in os.walk(root):
             for n in names:
                 if n.lower().endswith(VIDEO_EXT) and not n.startswith("."):
@@ -702,7 +702,8 @@ def summary_md(data):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--movies", required=True, help="folder of the movies (mounted read-only)")
-    ap.add_argument("--shows", required=True, help="folder of the shows (mounted read-only)")
+    ap.add_argument("--shows", required=True, nargs="+", help="folder(s) of the shows, anime included: one library "
+                    "with several folders (mounted read-only)")
     ap.add_argument("--servers", default="noxa,jellyfin,plex")
     ap.add_argument("--hours", type=float, default=48, help="time given to each server (the endurance step fills it)")
     ap.add_argument("--work", default=os.path.join(bench.HERE, "work-soak"), help="server data (a large library needs "
@@ -712,7 +713,8 @@ def main():
     ap.add_argument("--seed", type=int, default=2026, help="picks the sample of movies (same seed = same files)")
     ap.add_argument("--quick", action="store_true", help="short run (about 45 minutes per server) to check everything works")
     args = ap.parse_args()
-    args.movies, args.shows, args.work = (os.path.abspath(p) for p in (args.movies, args.shows, args.work))
+    args.movies, args.work = os.path.abspath(args.movies), os.path.abspath(args.work)
+    args.shows = [os.path.abspath(p) for p in args.shows]
     args.idle, args.settle, args.scan_limit, args.requests = 3600, 3 * 3600, 12 * 3600, 300
     args.level_s, args.convert_s, args.convert_files = 180, 60, 5
     args.browse_levels, args.direct_levels, args.convert_levels = [1, 5, 10, 25, 50], [1, 3, 5, 10, 20], [1, 2, 3, 4, 6]
@@ -724,7 +726,7 @@ def main():
         sample = 20
     if os.geteuid() != 0:
         sys.exit("Run as root (it starts containers and prepares their folders).")
-    for d in (args.movies, args.shows):
+    for d in [args.movies] + args.shows:
         if not os.path.isdir(d):
             sys.exit(f"{d} is not a folder")
     outdir = os.path.join(bench.HERE, "results", "soak-" + datetime.datetime.now().strftime("%Y-%m-%d_%H%M"))

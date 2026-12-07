@@ -7,7 +7,9 @@
 #   bash proxmox-vm.sh delete   remove the VM and its files
 #
 # Long benchmark on your real library (about a week, two days per server), from SMB shares of your NAS:
-#   bash proxmox-vm.sh soak //NAS/Media/Movies //NAS/Media/Shows   asks the NAS login, mounts them read-only, starts
+#   bash proxmox-vm.sh soak //NAS/Media/Movies //NAS/Media/Shows [//NAS/Media/Anime ...]
+#                                asks the NAS login, mounts them read-only, starts (the shares after the movies
+#                                make one show library with several folders)
 #   bash proxmox-vm.sh status    what it is doing now
 #   bash proxmox-vm.sh results   copy the results so far to this host
 #   bash proxmox-vm.sh stop      stop it early
@@ -189,9 +191,14 @@ vm_ready() {
 }
 
 soak() {
-  local ip movies="${1:-}" shows="${2:-}" user pass
-  [ -n "$movies" ] && [ -n "$shows" ] || die "usage: bash proxmox-vm.sh soak //NAS/share/Movies //NAS/share/Shows"
-  shift 2
+  local ip movies="${1:-}" user pass shows=() dirs=""
+  shift || true
+  # every share after the movies, up to the first option, goes in the show library (shows, anime...)
+  while [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; do shows+=("$1"); shift; done
+  [ -n "$movies" ] && [ ${#shows[@]} -gt 0 ] ||
+    die "usage: bash proxmox-vm.sh soak //NAS/share/Movies //NAS/share/Shows [//NAS/share/Anime ...]"
+  dirs=" /mnt/noxa-bench/shows"
+  for ((k = 2; k <= ${#shows[@]}; k++)); do dirs+=" /mnt/noxa-bench/shows$k"; done
   ip=$(vm_ready)
   if "${SSH[@]}" "root@$ip" systemctl is-active --quiet noxa-bench-soak; then
     die "a long benchmark is already running: 'bash proxmox-vm.sh status' to follow it, 'stop' to stop it"
@@ -203,12 +210,16 @@ soak() {
   read -rsp "Password: " pass; echo
   printf 'username=%s\npassword=%s\n' "$user" "$pass" | "${SSH[@]}" "root@$ip" 'umask 077; cat > /root/.noxa-bench-smb'
   say "Mounting the shares in the VM"
-  "${SSH[@]}" "root@$ip" "MOVIES=$(printf %q "$movies") SHOWS=$(printf %q "$shows") bash -s" <<'MOUNT' || die "the shares could not be mounted (address, share name or login?)"
+  "${SSH[@]}" "root@$ip" "MOVIES=$(printf %q "$movies") SHOWS=$(printf %q "$(printf '%s\n' "${shows[@]}")") bash -s" <<'MOUNT' || die "the shares could not be mounted (address, share name or login?)"
 set -e
 command -v mount.cifs >/dev/null || { apt-get update -qq && apt-get install -y -qq cifs-utils; }
 sed -i '/noxa-bench/d' /etc/fstab
-for kind in movies shows; do
-  src=$MOVIES; [ "$kind" = shows ] && src=$SHOWS
+umount /mnt/noxa-bench/* 2>/dev/null || true
+k=0
+printf '%s\n' "$MOVIES" "$SHOWS" | while IFS= read -r src; do
+  [ -n "$src" ] || continue
+  kind=movies; [ "$k" -ge 1 ] && kind=shows; [ "$k" -ge 2 ] && kind=shows$k
+  k=$((k + 1))
   mkdir -p "/mnt/noxa-bench/$kind"
   umount "/mnt/noxa-bench/$kind" 2>/dev/null || true
   echo "${src// /\\040} /mnt/noxa-bench/$kind cifs ro,credentials=/root/.noxa-bench-smb,uid=0,gid=0,file_mode=0444,dir_mode=0555,iocharset=utf8,nofail,_netdev 0 0" >> /etc/fstab
@@ -222,7 +233,7 @@ MOUNT
   "${SSH[@]}" "root@$ip" "curl -fsSL $RUN_URL -o /usr/local/bin/noxa-bench && chmod +x /usr/local/bin/noxa-bench &&
     systemctl reset-failed noxa-bench-soak 2>/dev/null; systemd-run --unit noxa-bench-soak --collect \
     --setenv=NOXA_BENCH_BRANCH=$BRANCH /usr/local/bin/noxa-bench soak --movies /mnt/noxa-bench/movies \
-    --shows /mnt/noxa-bench/shows --hours ${HOURS:-48} $*" >/dev/null
+    --shows$dirs --hours ${HOURS:-48} $*" >/dev/null
   sleep 30
   status
   echo

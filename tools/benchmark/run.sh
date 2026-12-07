@@ -4,7 +4,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/xenix13/Noxa/main/tools/benchmark/run.sh | bash
 #
 # Short check run (about 10 minutes):  ... | bash -s -- --quick
-# Long benchmark on a real library (about a week):  ... | bash -s -- soak --movies <folder> --shows <folder>
+# Long benchmark on a real library (about a week):  ... | bash -s -- soak --movies <folder> --shows <folder> [<folder>...]
 # It installs Docker and Python if they are missing, downloads bench.py next to it, and runs it.
 # Everything goes in /opt/noxa-bench (NOXA_BENCH_DIR to change it). The summary is printed at the end.
 set -euo pipefail
