@@ -273,7 +273,9 @@ class Server:
     def __init__(self, work, media, cpus, memory, movies_dir=None, shows_dir=None):
         self.work, self.media, self.cpus, self.memory = work, media, cpus, memory
         self.movies_dir = movies_dir or f"{media}/movies"
-        self.shows_dir = shows_dir or f"{media}/shows"
+        # several show folders (shows and anime, say) make one library with several folders on every server
+        self.shows_dirs = list(shows_dir) if isinstance(shows_dir, (list, tuple)) else [shows_dir or f"{media}/shows"]
+        self.shows_paths = ["/media/shows" + (str(k + 1) if k else "") for k in range(len(self.shows_dirs))]
         self.data = os.path.join(work, "data", self.name)
         self.base = f"http://127.0.0.1:{PORTS[self.name]}"
         self.container = f"bench-{self.name}"
@@ -288,7 +290,8 @@ class Server:
         os.makedirs(self.data)
         docker("run", "-d", "--name", self.container, "--network", "host", f"--cpus={self.cpus}",
                f"--memory={self.memory}", "-v", f"{self.movies_dir}:/media/movies:ro",
-               "-v", f"{self.shows_dir}:/media/shows:ro", *extra, *self.run_args(), IMAGES[self.name])
+               *[a for d, c in zip(self.shows_dirs, self.shows_paths) for a in ("-v", f"{d}:{c}:ro")],
+               *extra, *self.run_args(), IMAGES[self.name])
 
     def stop(self):
         docker("rm", "-f", self.container, check=False)
@@ -354,8 +357,8 @@ class Noxa(Server):
             raise Failed(f"settings: {st}")
 
     def add_libraries(self):
-        for name, kind, path in (("Movies", "movie", "/media/movies"), ("Shows", "show", "/media/shows")):
-            st, r = call("POST", self.base + "/api/admin/libraries", {"name": name, "kind": kind, "paths": [path]}, self.h())
+        for name, kind, paths in (("Movies", "movie", ["/media/movies"]), ("Shows", "show", self.shows_paths)):
+            st, r = call("POST", self.base + "/api/admin/libraries", {"name": name, "kind": kind, "paths": paths}, self.h())
             if st != 200:
                 raise Failed(f"library {name}: {st} {r}")
         call("POST", self.base + "/api/admin/scan", {}, self.h())
@@ -464,8 +467,8 @@ class Jellyfin(Server):
         self.token, self.uid = r["AccessToken"], r["User"]["Id"]
 
     def add_libraries(self):
-        for name, ctype, path in (("Movies", "movies", "/media/movies"), ("Shows", "tvshows", "/media/shows")):
-            opts = {"LibraryOptions": {"PathInfos": [{"Path": path}], "EnableInternetProviders": False,
+        for name, ctype, paths in (("Movies", "movies", ["/media/movies"]), ("Shows", "tvshows", self.shows_paths)):
+            opts = {"LibraryOptions": {"PathInfos": [{"Path": p} for p in paths], "EnableInternetProviders": False,
                                        "MetadataSavers": [], "DisabledLocalMetadataReaders": [],
                                        "EnableChapterImageExtraction": False, "ExtractChapterImagesDuringLibraryScan": False,
                                        "EnableTrickplayImageExtraction": False, "ExtractTrickplayImagesDuringLibraryScan": False,
@@ -567,10 +570,10 @@ class Plex(Server):
                                 "&GenerateCreditsMarkerBehavior=never&GenerateAdMarkerBehavior=never", b"", self.H)
 
     def add_libraries(self):
-        for name, typ, scanner, path in (("Movies", "movie", "Plex Movie", "/media/movies"),
-                                         ("Shows", "show", "Plex TV Series", "/media/shows")):
+        for name, typ, scanner, paths in (("Movies", "movie", "Plex Movie", ["/media/movies"]),
+                                          ("Shows", "show", "Plex TV Series", self.shows_paths)):
             q = urllib.parse.urlencode({"name": name, "type": typ, "agent": "tv.plex.agents.none", "scanner": scanner,
-                                        "language": "xn", "location": path})
+                                        "language": "xn", "location": paths}, doseq=True)
             st, r = call("POST", self.base + "/library/sections?" + q, b"", self.H)
             if st not in (200, 201):
                 raise Failed(f"library {name}: {st} {r}")

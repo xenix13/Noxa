@@ -59,9 +59,11 @@ bash noxa-bench-vm.sh results   # copies the results so far to /root/noxa-bench/
 bash noxa-bench-vm.sh stop      # stops it (the results so far stay)
 ```
 
-The NAS login is kept only in the VM, in a file only root can read. `HOURS=24 bash noxa-bench-vm.sh soak ...`
+Shares after the movies one all go in the show library, as one library with several folders on every server:
+for anime in its own share, `bash noxa-bench-vm.sh soak //NAS/Movies //NAS/Shows //NAS/Anime`. The NAS login is kept
+only in the VM, in a file only root can read. `HOURS=24 bash noxa-bench-vm.sh soak ...`
 gives each server 24 hours instead of 48. On another machine, mount the library yourself and run
-`curl -fsSL .../run.sh | bash -s -- soak --movies /path/movies --shows /path/shows` (30 GB free needed).
+`curl -fsSL .../run.sh | bash -s -- soak --movies /path/movies --shows /path/shows [/path/anime]` (30 GB free needed).
 `--quick` checks the whole chain in about 45 minutes per server.
 
 Each server in turn, alone, limited to **4 CPUs and 8 GB** (`--cpus`, `--memory`), software conversion only, with
