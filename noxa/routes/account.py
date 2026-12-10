@@ -9,7 +9,7 @@ import tempfile
 import time
 
 from .. import __version__ as VERSION, i18n, media, twofa, update
-from ..auth import (USERNAME, USERNAME_RULE, check_credentials, clear_session, create_session, hash_password,
+from ..auth import (USERNAME, USERNAME_RULE, SESSION_DAYS, check_credentials, clear_session, create_session, hash_password,
                     normalize_username, validate_password, verify_password)
 from ..catalog import HEX, validate_prefs
 from ..web import HTTPError, Response
@@ -90,8 +90,12 @@ def register(app, ctx, x):
         if user.get("totp_enabled"):
             # right password: the authenticator app code is still asked for
             return {"two_factor": True, "ticket": tickets.create(user["id"])}
-        create_session(db, req, user["id"], ctx.cookie_secure)
+        create_session(db, req, user["id"], ctx.cookie_secure, name=device_name(b))
         return {"ok": True}
+
+    def device_name(b):
+        """Name an app gives itself at sign-in (TV model...): shown in Settings -> Devices."""
+        return " ".join(str(b.get("device_name") or "").split())[:60] or None
 
     tickets = twofa.Tickets()
 
@@ -112,7 +116,7 @@ def register(app, ctx, x):
             raise HTTPError(401, "Code incorrect")
         tickets.consume(ticket)
         ctx.throttle.reset(keys[1])
-        create_session(db, req, uid, ctx.cookie_secure)
+        create_session(db, req, uid, ctx.cookie_secure, name=device_name(b))
         left = twofa.recovery_left(db.scalar("SELECT totp_recovery FROM users WHERE id=?", (uid,)))
         return {"ok": True, "recovery_used": how == "recovery", "recovery_left": left}
 
@@ -407,9 +411,12 @@ def register(app, ctx, x):
                 ctx.throttle.fail(key, "ip:" + req.client_ip)
                 raise HTTPError(400, "Code de double authentification incorrect")
             ctx.throttle.reset(key)
+            # the device keeps its name and how it was connected (code) in Settings -> Devices
+            old = db.one("SELECT name, via, expires_at FROM sessions WHERE token_hash=?", (req.session_hash,)) or {}
             clear_session(db, req, ctx.cookie_secure)
             req.set_cookies.clear()
-            create_session(db, req, uid, ctx.cookie_secure)
+            days = max(1, round(((old.get("expires_at") or 0) - time.time()) / 86400)) if old.get("via") else SESSION_DAYS
+            create_session(db, req, uid, ctx.cookie_secure, name=old.get("name"), via=old.get("via"), days=days)
         return {"ok": True, "user": user_view(target)}
 
     # ------------------------------------------------------------ double authentification

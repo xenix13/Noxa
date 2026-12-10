@@ -53,6 +53,7 @@ A native app for Android TV, Google TV and boxes (Shield, Chromecast with Google
 - **While a video loads**, the app says what is happening (direct play, stream prepared by the server, conversion and its reason) and for how long. A direct play that does not start within 20 s switches by itself to a server-prepared stream.
 - **Remote:** OK to play / pause, left / right to seek (faster when held), up / down for the controls (audio and subtitles, next episode). Live TV: up / down or CH+ / CH- to zap.
 - Playback settings (languages, quality, next episode, credits) follow the account: change them from your phone or computer.
+- **Sign in with a code:** no password to type with the remote. The TV shows a code and a QR code; on your phone or computer, open `<your server>/link` (or scan the QR code), check the device name and accept. The TV then asks which profile is watching. *Username and password* is still there for servers older than 5.0.
 
 **Install with Downloader:**
 
@@ -64,6 +65,25 @@ A native app for Android TV, Google TV and boxes (Shield, Chromecast with Google
 The APK `noxa-tv-<version>.apk` is also attached to every [release](https://github.com/xenix13/Noxa/releases/latest) (*Send Files to TV*, USB stick or `adb install`).
 
 > **Signing:** updating an Android app over an older one requires both to be signed with the same key. If you build Noxa yourself, provide the GitHub secrets `NEXIS_KEYSTORE` (base64 PKCS#12 keystore) and `NEXIS_KEYSTORE_PASSWORD`; without them the CI signs with a development key and each update needs an uninstall.
+
+## Connected devices and API keys
+
+**Settings → Connected devices** lists the browsers, TVs and apps signed in to your profile, with their address and last activity. Sign out any you don't recognise. Devices connected with a code stay signed in for a year, or until you sign them out here.
+
+**Connect a device** (also in the profile menu) is where you type the code shown by a TV or an app. The device is connected to the account you are signed in with.
+
+**API keys** are for scripts, dashboards and home automation. A key acts with your profile's rights, without a password. It cannot change the password, two-factor authentication, the PIN, the keys or the connected devices. The key is shown once, when it is created: only a hash is stored on the server. Send it in a header:
+
+```
+curl -H "Authorization: Bearer nxk_…" https://media.example.com/api/me
+```
+
+`X-Api-Key: nxk_…` works too. Requests signed with a key or a token in a header don't need the `X-Noxa` header that browsers send.
+
+**For app developers:** an app can get its access with the same code flow instead of asking for a password:
+
+1. `POST /api/link/start` with `{"name": "My app", "kind": "device"}` (a session) or `"kind": "api"` (an API key), and the header `X-Noxa: 1`. The answer holds `display` (the code to show), `path` (`/link?code=…`, for a QR code), `secret`, `interval` and `expires_in` (10 minutes).
+2. Show the code and `<server>/link`, then every `interval` seconds `POST /api/link/poll` with `{"secret": "…"}`. The answer is `pending`, `denied`, or `approved` with a `token`: a session token (also set as a cookie) or an API key, to send as `Authorization: Bearer <token>`. A 410 means the code expired: ask for a new one.
 
 ## Offline downloads
 

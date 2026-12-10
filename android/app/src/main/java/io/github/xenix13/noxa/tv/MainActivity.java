@@ -70,7 +70,7 @@ public class MainActivity extends Activity {
             Session.load(me);
             afterLogin(!recentlyUsed());
         }, e -> {
-            if (e.code == 401) reset(new LoginScreen(this));
+            if (e.code == 401) reset(new CodeLoginScreen(this));
             else reset(new SetupScreen(this, e.code == 0 ? Tr.t("Le serveur ") + Api.server() + Tr.t(" ne répond pas. ")
                     + Tr.t("Vérifiez la connexion réseau ou modifiez l'adresse.") : e.getMessage()));
         });
@@ -94,7 +94,7 @@ public class MainActivity extends Activity {
             Session.load(me);
             reset(new BrowseScreen(this));
         }, e -> {
-            if (e.code == 401) reset(new LoginScreen(this));
+            if (e.code == 401) reset(new CodeLoginScreen(this));
             else Ui.toast(this, e.getMessage());
         });
     }
@@ -102,10 +102,10 @@ public class MainActivity extends Activity {
     void logout() {
         Api.send("POST", "/api/logout", null, r -> {
             Api.forgetSession();
-            reset(new LoginScreen(this));
+            reset(new CodeLoginScreen(this));
         }, e -> {
             Api.forgetSession();
-            reset(new LoginScreen(this));
+            reset(new CodeLoginScreen(this));
         });
     }
 

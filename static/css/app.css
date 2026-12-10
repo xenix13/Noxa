@@ -1271,6 +1271,21 @@ kbd { display: inline-block; min-width: 26px; padding: 2px 7px; border-radius: 6
 
 /* ------------------------------------------------------------ remote control */
 .remote-list .tabs { margin-bottom: 16px; }
+/* Connecting a device with a code (#/link) and Settings → Connected devices */
+.link-panel { max-width: 560px; }
+.link-form .field { max-width: 280px; }
+.link-code { font-size: 26px; letter-spacing: 0.12em; text-transform: uppercase; text-align: center; font-family: ui-monospace, monospace; }
+.link-info { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 12px 0 16px; }
+.link-info dt { color: var(--muted); }
+.link-info dd { margin: 0; overflow-wrap: anywhere; }
+.device-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 12px; }
+.device-row { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; background: var(--surface-2); }
+.device-row > .icon { flex: none; width: 22px; height: 22px; opacity: 0.8; }
+.device-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.device-text strong { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.device-text .small { overflow-wrap: anywhere; }
+.device-tag { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 99px; background: var(--accent); color: var(--ink-on-accent); }
+.mono { font-family: ui-monospace, monospace; }
 .remote-card { max-width: 520px; display: grid; gap: 16px; padding: 20px; border-radius: var(--radius); background: var(--surface);
   border: 1px solid var(--line); }
 .remote-now { display: flex; gap: 14px; align-items: center; }

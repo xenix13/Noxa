@@ -1,7 +1,7 @@
 import { adminTarget, del, get, post, put, setAdminTarget } from '../api.js';
 import { qrSvg } from '../qr.js';
 import { ADMIN_ALIASES, ADMIN_GROUPS, renderAdminSection, settingsPage } from './admin.js';
-import { GRADIENTS, applyPrefs, navItems, refreshMe, repaintNav, repaintUser, state } from '../app.js';
+import { GRADIENTS, applyPrefs, logout, navItems, refreshMe, repaintNav, repaintUser, state } from '../app.js';
 import { PIN_LABELS, pins, removePin } from '../pins.js';
 import { SUB_BGS, SUB_COLORS, SUB_EDGES, SUB_FONTS, SUB_POSITIONS, applySubStyle } from '../substyle.js';
 import { arrange, avatar, clear, confirmDialog, field, h, icon, img, modal, select, spinner, toast, toggle } from '../ui.js';
@@ -248,6 +248,8 @@ const ACCOUNT_DEFS = [
     keys: tr('style mise en page disposition barre latérale verre épuré cinéma arrondi thème sombre clair oled couleur accent affiches taille fond d’écran') },
   { id: 'themes', label: tr('Magasin de thèmes'), icon: 'palette', lead: tr('Thèmes fournis avec Noxa et proposés par la communauté, création de vos propres thèmes.'),
     keys: tr('thèmes magasin boutique cyberpunk néon rétro terminal galaxie films couleurs créer importer exporter github communauté') },
+  { id: 'devices', label: tr('Appareils connectés'), icon: 'tv', lead: tr('TV, navigateurs et applications connectés à votre profil, connexion par code et clés d’API.'),
+    keys: tr('appareils sessions connectés déconnecter code qr tv connecter un appareil clé api jeton token home assistant') },
   { id: 'device', label: tr('Cet appareil'), icon: 'tv', lead: tr('Réglages propres à ce navigateur ou à cette TV, prioritaires sur ceux du profil.'),
     keys: tr('appareil tv téléphone qualité sous-titres taille animations mouvement télécommande manette navigateur') },
   { id: 'services', label: tr('Trakt et Letterboxd'), icon: 'link', lead: tr('Ce que vous regardez, vos notes et votre liste « À regarder », partagés avec Trakt ou Letterboxd.'),
@@ -263,6 +265,7 @@ export const ACCOUNT_GROUP = { title: tr('Mon compte'), items: [
   settingsPage(D, ['appearance', 'themes', 'layout'], { lead: tr('Style de l’interface, thème et magasin de thèmes, accueil et barre du haut.'), names: { appearance: tr('Style et thème') } }),
   settingsPage(D, ['playback']),
   settingsPage(D, ['privacy', 'services'], { label: tr('Confidentialité et services'), lead: tr('Genres masqués, mode privé, notifications, et partage avec Trakt ou Letterboxd.') }),
+  settingsPage(D, ['devices']),
   settingsPage(D, ['device']),
 ] };
 
@@ -665,6 +668,11 @@ function accountPage(id, body, rerender) {
       h('section.panel', h('h2', tr('Séries en sourdine')),
         h('p.muted.small', tr('Pas de notification pour ces séries (menu ⋯ d’une série → Ne plus être prévenu des nouveaux épisodes).')),
         mutedList));
+    return;
+  }
+
+  if (id === 'devices') {
+    import('./link.js').then((m) => m.renderDevicesPage(body, () => logout()));
     return;
   }
 

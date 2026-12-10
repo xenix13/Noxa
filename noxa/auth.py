@@ -80,14 +80,16 @@ def _token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_session(db, req, user_id, secure):
+def create_session(db, req, user_id, secure, name=None, via=None, days=SESSION_DAYS):
+    """New session, sent as a cookie. -> the token (apps that do not keep cookies send it as a Bearer header)."""
     token = secrets.token_urlsafe(32)
     now = int(time.time())
-    db.run("INSERT INTO sessions(token_hash,user_id,created_at,expires_at,last_seen,user_agent,ip) "
-           "VALUES(?,?,?,?,?,?,?)",
-           (_token_hash(token), user_id, now, now + SESSION_DAYS * 86400, now,
-            (req.headers.get("User-Agent") or "")[:200], req.client_ip))
-    req.set_cookies.append(_cookie(token, SESSION_DAYS * 86400, secure))
+    db.run("INSERT INTO sessions(token_hash,user_id,created_at,expires_at,last_seen,user_agent,ip,name,via) "
+           "VALUES(?,?,?,?,?,?,?,?,?)",
+           (_token_hash(token), user_id, now, now + days * 86400, now,
+            (req.headers.get("User-Agent") or "")[:200], req.client_ip, (name or "")[:60] or None, via))
+    req.set_cookies.append(_cookie(token, days * 86400, secure))
+    return token
 
 
 def _cookie(value, max_age, secure):
@@ -97,13 +99,38 @@ def _cookie(value, max_age, secure):
 
 def clear_session(db, req, secure):
     token = req.cookies.get(COOKIE)
-    if token:
-        db.run("DELETE FROM sessions WHERE token_hash=?", (_token_hash(token),))
+    if req.session_hash or token:  # session of the request (cookie or header), otherwise the cookie's
+        db.run("DELETE FROM sessions WHERE token_hash=?", (req.session_hash or _token_hash(token),))
     req.set_cookies.append(_cookie("", 0, secure))
 
 
+TOKEN_RE = re.compile(r"^(nxk_)?[A-Za-z0-9_-]{43}$")
+
+
+def bearer(req):
+    """Noxa token given in a header (apps, scripts, Home Assistant): "Authorization: Bearer ..." or "X-Api-Key".
+    Anything else in Authorization (basic auth or the token of a proxy in front of Noxa) is not Noxa's: ignored."""
+    h = (req.headers.get("Authorization") or "").strip()
+    token = h[7:].strip() if h[:7].lower() == "bearer " else (req.headers.get("X-Api-Key") or "").strip()
+    return token if TOKEN_RE.match(token) else ""
+
+
 def load_user(db, req):
-    token = req.cookies.get(COOKIE)
+    header = bearer(req)
+    if header.startswith(API_KEY_PREFIX):
+        user = _api_key_user(db, req, header)
+    elif header:
+        user = _session_user(db, req, header)
+    else:
+        user = None
+    if user:
+        req.header_auth = True  # not sent by a browser on its own: no CSRF risk
+        return user
+    # a Noxa token that is not valid (any more): refused, the cookie is not looked at
+    return None if header else _session_user(db, req, req.cookies.get(COOKIE))
+
+
+def _session_user(db, req, token):
     if not token or len(token) > 100:
         return None
     h = _token_hash(token)
@@ -115,9 +142,42 @@ def load_user(db, req):
     if now - row["s_last_seen"] > 300:
         db.run("UPDATE sessions SET last_seen=? WHERE token_hash=?", (now, h))
     req.session_hash = h
-    for k in ("password_hash", "s_last_seen", "totp_secret", "totp_pending", "totp_recovery"):
+    return _public(row, "s_last_seen")
+
+
+def _public(row, *extra):
+    for k in ("password_hash", "totp_secret", "totp_pending", "totp_recovery", *extra):
         row.pop(k, None)  # secrets: never kept in the request
     return row
+
+
+# ------------------------------------------------------------ API keys
+API_KEY_PREFIX = "nxk_"
+# what an API key cannot do: the account's security (password, two-factor, PIN, keys, devices, profiles) stays
+# in the hands of a person signed in
+API_KEY_DENIED = re.compile(r"^/api/(me/(password|2fa|pin|apikeys|sessions)|link/[^/]+/(approve|deny)|logout"
+                            r"|profiles/\d+/switch)")
+
+
+def new_api_key(db, user_id, name):
+    """-> (id, key). The key is shown once: only its hash is stored."""
+    key = API_KEY_PREFIX + secrets.token_urlsafe(32)
+    kid = db.run("INSERT INTO api_keys(user_id,name,token_hash,hint,created_at) VALUES(?,?,?,?,?)",
+                 (user_id, (name or "")[:60] or "API", _token_hash(key), key[-4:], int(time.time()))).lastrowid
+    return kid, key
+
+
+def _api_key_user(db, req, key):
+    h = _token_hash(key)
+    row = db.one("SELECT u.*, k.id AS k_id, k.last_used AS k_last_used FROM api_keys k JOIN users u ON u.id=k.user_id "
+                 "WHERE k.token_hash=?", (h,))
+    if not row or row["disabled"]:
+        return None
+    now = int(time.time())
+    if now - (row["k_last_used"] or 0) > 300:
+        db.run("UPDATE api_keys SET last_used=?, last_ip=? WHERE id=?", (now, req.client_ip, row["k_id"]))
+    req.api_key = row["k_id"]
+    return _public(row, "k_id", "k_last_used")
 
 
 class Throttle:

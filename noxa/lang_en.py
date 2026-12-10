@@ -766,4 +766,14 @@ EN = {
     "Sans compression : {why}": "Not compressed: {why}",
     "Sans compression : pas assez de place pour le fichier de travail ({n} Go)": "Not compressed: not enough space for the work file ({n} GB)",
     "Sans compression : gain trop faible": "Not compressed: gain too small",
+    # ------------------------------------------------------------------ devices connected with a code, API keys
+    "Impossible avec une clé d'API : connectez-vous à Noxa": "Not possible with an API key: sign in to Noxa",
+    "Type de connexion invalide": "Invalid connection type",
+    "Trop de connexions en attente : réessayez dans quelques minutes": "Too many pending connections: try again in a few minutes",
+    "Code expiré : demandez-en un nouveau": "Code expired: ask for a new one",
+    "Code inconnu ou expiré : vérifiez le code affiché sur l'appareil": "Unknown or expired code: check the code shown on the device",
+    "Appareil introuvable": "Device not found",
+    "Donnez un nom à la clé (par exemple : Home Assistant)": "Give the key a name (for example: Home Assistant)",
+    "50 clés au plus : supprimez celles qui ne servent plus": "50 keys at most: delete the ones you no longer use",
+    "Clé introuvable": "Key not found",
 }

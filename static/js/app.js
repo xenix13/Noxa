@@ -350,6 +350,7 @@ function shell(active) {
     h('a', { href: '#/playlists' }, tr('Mes playlists')),
     h('a', { href: '#/together' }, tr('Regarder ensemble')),
     h('a', { href: '#/remote' }, tr('Télécommande')),
+    h('a', { href: '#/link' }, tr('Connecter un appareil')),
     h('a', { href: '#/history' }, tr('Historique')),
     me.features && me.features.downloads && offlineSupported() ? h('a', { href: '#/downloads' }, tr('Téléchargements')) : null,
     h('a', { href: '#/settings' }, tr('Paramètres')),
@@ -420,7 +421,7 @@ onGroups((list) => {
   }
 });
 
-async function logout() {
+export async function logout() {
   closeMini();
   forgetMe(); // shared device: offline mode no longer shows this person's downloads
   stopGroupsFeed();
@@ -486,11 +487,22 @@ async function route() {
       try { await refreshMe(); } catch { location.hash = '#/login'; return; }
     }
     document.body.classList.remove('playing');
-    return renderProfiles(root, async () => { await refreshMe(); startPending = true; location.replace('#/'); });
+    return renderProfiles(root, async () => {
+      await refreshMe();
+      let next = null;
+      try { next = sessionStorage.getItem('noxa-after-login'); sessionStorage.removeItem('noxa-after-login'); } catch { /* private mode */ }
+      if (next && next.startsWith('#/link')) { location.replace(next); return; }
+      startPending = true;
+      location.replace('#/');
+    });
   }
   if (!state.me) {
     try { await refreshMe(); } catch (e) {
-      if (e.status === 401) { location.hash = '#/login'; return; }
+      if (e.status === 401) {
+        keepLinkForLater();
+        location.hash = '#/login';
+        return;
+      }
       if (await offlineMode(e, page, parts, token)) return;
       clear(root, h('div.center-page', errorBox(e, route)));
       return;
@@ -529,7 +541,7 @@ async function route() {
   const active = page === '' ? 'home' : page === 'library' ? `lib:${parts[1]}` : page;
   const main = shell(active);
   main.append(spinner());
-  const titles = { '': tr('Accueil'), book: tr('Livre audio'), live: tr('TV en direct'), together: tr('Regarder ensemble'), watchlist: tr('À regarder'), discover: tr('Découvrir'), playlists: tr('Mes playlists'), search: tr('Recherche'), history: tr('Historique'), downloads: tr('Téléchargements'), settings: tr('Paramètres'), admin: tr('Paramètres') };
+  const titles = { '': tr('Accueil'), book: tr('Livre audio'), live: tr('TV en direct'), together: tr('Regarder ensemble'), watchlist: tr('À regarder'), discover: tr('Découvrir'), playlists: tr('Mes playlists'), search: tr('Recherche'), history: tr('Historique'), link: tr('Connecter un appareil'), downloads: tr('Téléchargements'), settings: tr('Paramètres'), admin: tr('Paramètres') };
   document.title = `${titles[page] || 'Noxa'} · Noxa`;
   try {
     switch (page) {
@@ -549,6 +561,7 @@ async function route() {
       case 'playlists': await renderPlaylists(main, ctx); break;
       case 'playlist': await renderPlaylist(main, parts[1], ctx); break;
       case 'history': await renderHistory(main, ctx); break;
+      case 'link': await (await import('./views/link.js')).renderLink(main, parts[1], ctx); break;
       case 'settings': await renderSettingsArea(main, 'settings', parts[1], ctx); break;
       case 'admin':
         if (!state.me.user.is_admin) { location.hash = '#/'; return; }
@@ -561,9 +574,15 @@ async function route() {
   if (token === renderToken) restoreScroll(backTo, token);
 }
 
+// code of a device to accept (QR code scanned before signing in): shown again once signed in
+function keepLinkForLater() {
+  if (location.hash.startsWith('#/link')) try { sessionStorage.setItem('noxa-after-login', location.hash); } catch { /* private mode */ }
+}
+
 setUnauthorizedHandler(() => {
   state.me = null;
   stopGroupsFeed();
+  keepLinkForLater();
   if (!location.hash.startsWith('#/login')) {
     toast(tr('Session expirée. Veuillez vous reconnecter.'));
     location.hash = '#/login';

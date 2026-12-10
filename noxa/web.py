@@ -37,6 +37,8 @@ class Request:
         self.client_ip = client_ip
         self.user = None
         self.session_hash = None
+        self.api_key = None        # id of the API key the request was signed with
+        self.header_auth = False   # signed in with a token in a header (app, script), not the cookie
         self.fed_peer = None       # linked server sending the request (linked-servers port)
         self.fed_listener = False
         self.params = {}

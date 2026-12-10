@@ -104,7 +104,7 @@ class TranslationsTest(unittest.TestCase):
     def test_server_messages_are_translated(self):
         """Each error message hard-coded in the server code has its English translation."""
         missing = []
-        for path in glob.glob(os.path.join(ROOT, "seance", "**", "*.py"), recursive=True):
+        for path in glob.glob(os.path.join(ROOT, "noxa", "**", "*.py"), recursive=True):
             tree = ast.parse(read(path))
             for node in ast.walk(tree):
                 if not (isinstance(node, ast.Call) and getattr(node.func, "id", None) == "HTTPError"

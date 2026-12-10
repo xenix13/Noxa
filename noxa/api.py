@@ -11,8 +11,8 @@ import threading
 import time
 import types
 
-from . import __version__, apps, backup, books, catalog, cold, coldfree, health, limits, opensubs, stats, themes, tracking, whisper, collections_api, discover, dlna, federation, i18n, push, remote, livetv, media, notify, photos, suggest, syncplay, tasks, update
-from .auth import Throttle, load_user
+from . import __version__, apps, backup, books, catalog, cold, coldfree, health, limits, opensubs, stats, themes, tracking, whisper, collections_api, discover, dlna, federation, i18n, linking, push, remote, livetv, media, notify, photos, suggest, syncplay, tasks, update
+from .auth import API_KEY_DENIED, Throttle, load_user
 from .chapters import ChapterImages
 from .db import DB
 from .downloads import Downloads
@@ -59,6 +59,7 @@ class Ctx:
         self.fed = federation.Federation(self)
         self.dlna = dlna.DLNA(self)
         self.remote = remote.Remote()
+        self.links = linking.Links()  # codes shown by devices to connect (Settings -> Devices)
         self.push = push.Push(self)
         self.opensubs = opensubs.OpenSubtitles(self)
         self.account_limits = limits.Limits(self)
@@ -216,9 +217,13 @@ def build_app(ctx):
         else:
             # CSRF protection: another site cannot add this header without the server's consent (CORS)
             # (X-Seance: the same header under Noxa's former internal name, still sent by apps older than 4.5)
-            if req.method != "GET" and "1" not in (req.headers.get("X-Noxa"), req.headers.get("X-Seance")):
-                raise HTTPError(403, "En-tête de requête manquant")
             req.user = load_user(db, req)
+            # A valid token in a header (app, script, API key) is not sent by the browser on its own: no CSRF risk.
+            if req.method != "GET" and not req.header_auth and "1" not in (req.headers.get("X-Noxa"), req.headers.get("X-Seance")):
+                req.user = None
+                raise HTTPError(403, "En-tête de requête manquant")
+            if req.api_key and API_KEY_DENIED.match(req.path):
+                raise HTTPError(403, "Impossible avec une clé d'API : connectez-vous à Noxa")
         i18n.set_lang(i18n.request_language(req, db))
         if auth == "user" and not req.user:
             raise HTTPError(401, "Connexion requise")
@@ -242,7 +247,7 @@ def build_app(ctx):
     app.before.append(before)
 
     catalog.install(ctx, x)
-    for module in (account, library, media_routes, admin, collections_api, discover, tasks, livetv, syncplay, suggest, notify, photos, dlna, remote, push,
+    for module in (account, library, media_routes, admin, collections_api, discover, tasks, livetv, syncplay, suggest, notify, photos, dlna, remote, linking, push,
                    opensubs, health, whisper, tracking, books, backup, themes, stats, apps, cold, coldfree, federation):
         module.register(app, ctx, x)
     return app

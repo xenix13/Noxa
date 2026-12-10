@@ -166,6 +166,16 @@ final class Tr {
         en("Mot de passe", "Password");
         en("Se connecter", "Sign in");
         en("Changer de serveur", "Change server");
+        en("Se connecter avec un code", "Sign in with a code");
+        en("Sur votre téléphone ou votre ordinateur, ouvrez :", "On your phone or computer, open:");
+        en("puis saisissez ce code :", "then enter this code:");
+        en("Ou scannez le QR code avec l'appareil photo du téléphone.", "Or scan the QR code with your phone's camera.");
+        en("Nouveau code", "New code");
+        en("Identifiant et mot de passe", "Username and password");
+        en("Demande d'un code…", "Getting a code…");
+        en("En attente de validation… (le code change toutes les 10 minutes)", "Waiting for approval… (the code changes every 10 minutes)");
+        en("Connexion refusée. Un nouveau code s'affiche.", "Connection denied. A new code is shown.");
+        en("Appli TV", "TV app");
         en("Double authentification", "Two-factor authentication");
         en("Saisissez le code à 6 chiffres de votre application d'authentification,\n",
                 "Enter the 6-digit code from your authenticator app,\n");
