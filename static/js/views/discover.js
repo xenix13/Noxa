@@ -60,22 +60,24 @@ export function discoverCard(c, opts = {}) {
   return card;
 }
 
-// Search: results while typing (without filling the history), Enter to confirm
-function searchBox(value) {
+// Search: results while typing, shown under the box without reloading the page (the box keeps the focus and
+// what is being typed); the address follows, with a single history entry, Enter to confirm
+function searchBox(value, onSearch) {
   const input = h('input', { type: 'search', value, placeholder: tr('Un film, une série…'), 'aria-label': tr('Rechercher un titre') });
   const target = () => { const q = input.value.trim(); return q ? `#/discover?q=${encodeURIComponent(q)}` : '#/discover'; };
   let timer = null;
-  input.addEventListener('input', () => {
+  const run = () => {
     clearTimeout(timer);
-    timer = setTimeout(() => {
-      if (!input.isConnected || target() === location.hash) return;
-      // first letter: one history entry (the Back button returns to Discover); then it is replaced
-      if (new URLSearchParams(location.hash.split('?')[1] || '').get('q') === null) location.hash = target();
-      else location.replace(target());
-    }, 450);
-  });
-  return h('form.discover-search', { onsubmit: (e) => { e.preventDefault(); clearTimeout(timer); if (target() !== location.hash) location.hash = target(); } },
-    icon('search'), input);
+    if (!input.isConnected || target() === location.hash) return;
+    const q = input.value.trim();
+    if (!q) { location.hash = '#/discover'; return; } // box emptied: back to the Discover home
+    // first letter: one history entry (the Back button returns to Discover); then it is replaced
+    if (new URLSearchParams(location.hash.split('?')[1] || '').get('q') === null) history.pushState(null, '', target());
+    else history.replaceState(null, '', target());
+    onSearch(q);
+  };
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 400); });
+  return h('form.discover-search', { onsubmit: (e) => { e.preventDefault(); run(); } }, icon('search'), input);
 }
 
 const SORT_LABELS = () => [['popular', tr('Populaires')], ['trending', tr('Tendances')], ['upcoming', tr('À venir')],
@@ -97,18 +99,30 @@ export async function renderDiscover(main, ctx) {
   if (ctx.parts[1] === 'title') return renderTitle(main, ctx.parts[2], ctx.parts[3], ctx);
   const q = ctx.query.get('q') || '';
   const provider = ctx.query.get('provider');
-  const head = h('div.page-head', h('h1', tr('Découvrir')), searchBox(q));
+  const found = h('div.discover-results');
+  let asked = 0;
+  const search = async (text) => {
+    const n = ++asked;
+    if (!found.isConnected) { // from the Discover home: everything under the box makes way for the results
+      [...main.children].forEach((el) => { if (el !== head) el.remove(); });
+      main.append(found);
+    }
+    try {
+      const r = await get(`/api/discover/search?q=${encodeURIComponent(text)}`);
+      if (n !== asked || !ctx.isCurrent()) return; // an answer to an older search
+      const by = (k) => r.results.filter((c) => c.media_type === k).sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+      const group = (title, items) => (items.length ? h('section.block', h('h2', `${title} (${items.length})`),
+        h('div.grid', items.map((c) => discoverCard(c, { request: r.seerr })))) : null);
+      clear(found, h('p.muted', tr('Résultats pour « {q} »', { q: text })),
+        r.results.length ? [group(tr('Films'), by('movie')), group(tr('Séries'), by('tv'))] : h('div.empty', tr('Aucun titre trouvé.')));
+    } catch (e) {
+      if (n === asked) clear(found, h('p.form-error', e.message));
+    }
+  };
+  const head = h('div.page-head', h('h1', tr('Découvrir')), searchBox(q, search));
   if (q) {
-    const r = await get(`/api/discover/search?q=${encodeURIComponent(q)}`);
-    if (!ctx.isCurrent()) return;
-    const box = head.querySelector('input');
-    const typing = document.activeElement && document.activeElement.type === 'search';
-    const by = (k) => r.results.filter((c) => c.media_type === k).sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
-    const group = (title, items) => (items.length ? h('section.block', h('h2', `${title} (${items.length})`),
-      h('div.grid', items.map((c) => discoverCard(c, { request: r.seerr })))) : null);
-    clear(main, head, h('p.muted', tr('Résultats pour « {q} »', { q })),
-      r.results.length ? [group(tr('Films'), by('movie')), group(tr('Séries'), by('tv'))] : h('div.empty', tr('Aucun titre trouvé.')));
-    if (typing) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); } // still typing
+    clear(main, head, found);
+    await search(q);
     return;
   }
   if (provider || ctx.query.get('sort') || ctx.query.get('type') || ctx.query.get('genre')) return renderBrowse(main, head, Number(provider) || 0, ctx);
