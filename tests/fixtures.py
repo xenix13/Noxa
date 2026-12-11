@@ -223,6 +223,12 @@ class FakeTMDB:
             needle = q.get("query", "").lower()
             res = [dict(r, media_type=k) for k in ("movie", "tv") for r in STREAM[k]
                    if needle in (r.get("title") or r.get("name")).lower()]
+            if "mera" in needle:
+                # An anime with no French title: TMDB falls back to the Japanese one
+                res.append({"id": 9301, "media_type": "tv", "first_air_date": "2027-01-05",
+                            "name": "Mera x Death" if lang == "en-US" else "メラ×デス",
+                            "original_name": "メラ×デス", "overview": "", "poster_path": "/p9301.jpg",
+                            "vote_average": 0, "popularity": 5})
             return self.send(h, 200, {"results": res})
         parts = path.strip("/").split("/")
         if parts[0] in ("movie", "tv") and int(parts[1]) in (9101, 9201):

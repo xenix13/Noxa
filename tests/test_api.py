@@ -1805,6 +1805,9 @@ class SeanceTest(unittest.TestCase):
             # recherche
             st, sr = self.lea.call("GET", "/api/discover/search?q=netflix")
             self.assertEqual({c["title"] for c in sr["results"]}, {"Film Netflix", "Série Netflix"})
+            # a title only known in Japanese is shown with its English name
+            st, sr = self.lea.call("GET", "/api/discover/search?q=mera")
+            self.assertEqual([c["title"] for c in sr["results"]], ["Mera x Death"])
             # the movie arrives in the library: it moves from wish to the real list
             row = self.ctx.db.one("SELECT * FROM items WHERE title='Nuit polaire'")
             self.ctx.db.run("INSERT INTO wishlist(user_id,media_type,tmdb_id,title,added_at) "

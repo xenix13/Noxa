@@ -27,6 +27,9 @@ from .web import HTTPError, Response
 
 log = logging.getLogger("noxa.discover")
 
+# Interface languages written in another alphabet: their titles are left as TMDB gives them
+NON_LATIN_LANGS = {"ja", "zh", "ko", "ru", "uk", "bg", "sr", "el", "he", "ar", "fa", "hi", "th"}
+LATIN = re.compile(r"[A-Za-z\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F]")  # letters only, not × or ÷
 # Featured services (TMDB provider ids), in this order when they exist in the country
 FEATURED = [8, 119, 337, 381, 1899, 350, 531, 283, 415]
 FALLBACK_NAMES = {8: "Netflix", 119: "Prime Video", 337: "Disney+", 381: "Canal+", 1899: "Max", 350: "Apple TV+",
@@ -126,16 +129,40 @@ def register(app, ctx, x):
     def region():
         return (db.setting("meta_country", "FR") or "FR").upper()
 
-    def tget(path, **params):
+    def tget(path, lang=None, **params):
         t = tmdb()
-        key = json.dumps([path, t.language, sorted(params.items())])
+        lang = lang or t.language
+        key = json.dumps([path, lang, sorted(params.items())])
         hit = tmdb_cache.get(key)
         if hit is not None:
             return hit
         try:
-            return tmdb_cache.put(key, t.get(path, **params))
+            data = t.get(path, lang=lang, **params)
         except MetaError as e:
             raise HTTPError(502, str(e))
+        if lang[:2] not in NON_LATIN_LANGS and lang != "en-US":
+            readable_titles(path, params, data)
+        return tmdb_cache.put(key, data)
+
+    def readable_titles(path, params, data):
+        """TMDB gives the original title when there is none in the interface's language: in Japanese, Korean,
+        Chinese… for most anime. Those titles are replaced by the English one, read once for the whole list."""
+        rows = data.get("results") if isinstance(data.get("results"), list) else [data]
+        unreadable = [r for r in rows if isinstance(r, dict) and (r.get("title") or r.get("name"))
+                      and not LATIN.search(r.get("title") or r.get("name"))]
+        if not unreadable:
+            return
+        try:
+            en = tget(path, lang="en-US", **params)
+        except HTTPError:
+            return
+        english = {r.get("id"): r for r in (en.get("results") if isinstance(en.get("results"), list) else [en])
+                   if isinstance(r, dict)}
+        for r in unreadable:
+            other = english.get(r.get("id")) or {}
+            for k in ("title", "name"):
+                if r.get(k) and LATIN.search(other.get(k) or ""):
+                    r[k] = other[k]
 
     def seerr():
         s = Seerr(db.setting("seerr_url"), db.setting("seerr_key"))
