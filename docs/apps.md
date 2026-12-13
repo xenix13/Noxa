@@ -78,7 +78,7 @@ The APK `noxa-tv-<version>.apk` is also attached to every [release](https://gith
 curl -H "Authorization: Bearer nxk_…" https://media.example.com/api/me
 ```
 
-`X-Api-Key: nxk_…` works too. Requests signed with a key or a token in a header don't need the `X-Noxa` header that browsers send.
+`X-Api-Key: nxk_…` works too. For scripts and dashboards, use the stable addresses described in [Building for Noxa](api.md). Requests signed with a key or a token in a header don't need the `X-Noxa` header that browsers send.
 
 **For app developers:** an app can get its access with the same code flow instead of asking for a password:
 

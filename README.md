@@ -156,6 +156,7 @@ The benchmark is public, so anyone can run it on their own hardware. On a Proxmo
 | [Personalization and discovery](docs/personalization.md) | Layouts, themes and the theme store, home screen, lists, Discover, Seerr, Trakt |
 | [Administration](docs/administration.md) | Settings, scheduled tasks, statistics, alerts, backups, 2FA, security |
 | [Troubleshooting](docs/troubleshooting.md) | Common problems and where to look |
+| [Building for Noxa](docs/api.md) | The public API: keys, stable addresses, OpenAPI contract, dashboard widget |
 | [Development](docs/development.md) | Running from source, tests, code layout, translations, contributing |
 
 ## Project status

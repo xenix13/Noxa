@@ -82,6 +82,7 @@ EN = {
     "Titre invalide": "Invalid title",
     "Image invalide": "Invalid image",
     "Genre invalide": "Invalid genre",
+    "Tri invalide": "Invalid sort",
     "Ordre invalide": "Invalid order",
     "Groupes invalides": "Invalid groups",
     "Logo indisponible": "Logo unavailable",

@@ -196,6 +196,55 @@ class SeanceTest(unittest.TestCase):
         self.assertEqual(self.admin.call("POST", "/api/admin/users", {"username": "x@y", "password": "motdepasse9"})[0], 400)
         self.admin.call("DELETE", f"/api/admin/users/{u['id']}")
 
+    def test_public_api_v1(self):
+        from tests.test_publicapi import check, response_schema
+        st, k = self.lea.call("POST", "/api/me/apikeys", {"name": "Homepage"})
+        self.assertEqual(st, 200, k)
+        app = Client(self.base)
+        key = {"Authorization": "Bearer " + k["key"]}
+
+        def get(path, schema_path, headers=key):
+            st, r = app.call("GET", path, headers=headers, csrf=False)
+            self.assertEqual(st, 200, (path, r))
+            self.assertEqual(check(r, response_schema(schema_path)), [], path)
+            return r
+
+        self.assertEqual(get("/api/v1/info", "/api/v1/info", {})["api_version"], "1")
+        self.assertEqual(app.call("GET", "/api/v1/me", csrf=False)[0], 401)
+        self.assertEqual(get("/api/v1/me", "/api/v1/me")["username"], "lea")
+        libs = get("/api/v1/libraries", "/api/v1/libraries")
+        self.assertEqual(sorted(l["title"] for l in libs), ["Animes", "Films"])  # only what Léa may see
+        films = next(l for l in libs if l["title"] == "Films")
+        self.assertGreater(films["item_count"], 0)
+        page = get(f"/api/v1/libraries/{films['id']}/items?size=2&sort=added&dir=desc",
+                   "/api/v1/libraries/{id}/items")
+        self.assertEqual(len(page["items"]), 2)
+        self.assertGreater(page["total"], 2)
+        self.assertEqual(app.call("GET", f"/api/v1/libraries/{films['id']}/items?sort=nope", headers=key,
+                                  csrf=False)[0], 400)
+        self.assertEqual(app.call("GET", f"/api/v1/libraries/{self.libs['Séries']}/items", headers=key,
+                                  csrf=False)[0], 404)  # a library Léa may not see does not exist for her
+        detail = get(f"/api/v1/items/{page['items'][0]['id']}", "/api/v1/items/{id}")
+        self.assertIn("summary", detail)
+        anime = next(l for l in libs if l["title"] == "Animes")
+        show = get(f"/api/v1/libraries/{anime['id']}/items", "/api/v1/libraries/{id}/items")["items"][0]
+        self.assertEqual(show["type"], "show")
+        seasons = get(f"/api/v1/items/{show['id']}/children", "/api/v1/items/{id}/children")
+        eps = get(f"/api/v1/items/{seasons[0]['id']}/children", "/api/v1/items/{id}/children")
+        self.assertEqual((eps[0]["type"], eps[0]["show_id"]), ("episode", show["id"]))
+        found = get("/api/v1/search?q=" + urllib.parse.quote(page["items"][0]["title"][:4]), "/api/v1/search")
+        self.assertTrue(found["movies"])
+        get("/api/v1/continue", "/api/v1/continue")
+        self.assertLessEqual(len(get("/api/v1/recent?limit=3", "/api/v1/recent")), 3)
+        stats = get("/api/v1/stats", "/api/v1/stats")
+        self.assertIsNone(stats["active_sessions"])  # not an administrator
+        self.assertEqual(stats["libraries"], 2)
+        self.assertEqual(app.call("GET", "/api/v1/sessions", headers=key, csrf=False)[0], 403)
+        st, ak = self.admin.call("POST", "/api/me/apikeys", {"name": "Homepage"})
+        admin_key = {"X-Api-Key": ak["key"]}
+        get("/api/v1/sessions", "/api/v1/sessions", admin_key)
+        self.assertIsInstance(get("/api/v1/stats", "/api/v1/stats", admin_key)["active_sessions"], int)
+
     # ------------------------------------------------------------- scan / meta
     def test_scan_counts_and_unrecognized(self):
         st, r = self.admin.call("GET", "/api/admin/libraries")
