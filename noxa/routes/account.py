@@ -342,7 +342,9 @@ def register(app, ctx, x):
         validate_password(b.get("new"))
         db.run("UPDATE users SET password_hash=? WHERE id=?", (hash_password(b["new"]), req.user["id"]))
         db.run("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (req.user["id"], req.session_hash))
-        return {"ok": True}
+        # API keys too: a key created with a stolen session must not outlive the new password
+        keys = db.run("DELETE FROM api_keys WHERE user_id=?", (req.user["id"],)).rowcount
+        return {"ok": True, "api_keys_deleted": keys}
 
     # ------------------------------------------------------------ profils
     def hash_pin(pin):
@@ -416,7 +418,9 @@ def register(app, ctx, x):
             clear_session(db, req, ctx.cookie_secure)
             req.set_cookies.clear()
             days = max(1, round(((old.get("expires_at") or 0) - time.time()) / 86400)) if old.get("via") else SESSION_DAYS
-            create_session(db, req, uid, ctx.cookie_secure, name=old.get("name"), via=old.get("via"), days=days)
+            token = create_session(db, req, uid, ctx.cookie_secure, name=old.get("name"), via=old.get("via"), days=days)
+            if req.header_auth:  # an app that sends its token in a header: its old token is gone, here is the new one
+                return {"ok": True, "user": user_view(target), "token": token}
         return {"ok": True, "user": user_view(target)}
 
     # ------------------------------------------------------------ double authentification
@@ -458,8 +462,9 @@ def register(app, ctx, x):
                "totp_recovery=? WHERE id=?", (step, hashed, u["id"]))
         # the other sessions of this account (other devices) will have to go through two-factor authentication
         db.run("DELETE FROM sessions WHERE user_id=? AND token_hash<>?", (u["id"], req.session_hash))
+        keys = db.run("DELETE FROM api_keys WHERE user_id=?", (u["id"],)).rowcount  # they would skip the second factor
         log.warning("Double authentification activée pour %s", u["username"])
-        return {"enabled": True, "recovery_codes": codes}
+        return {"enabled": True, "recovery_codes": codes, "api_keys_deleted": keys}
 
     @app.route("POST", "/api/me/2fa/disable")
     def me_2fa_disable(req):

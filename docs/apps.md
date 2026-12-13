@@ -78,12 +78,12 @@ The APK `noxa-tv-<version>.apk` is also attached to every [release](https://gith
 curl -H "Authorization: Bearer nxk_…" https://media.example.com/api/me
 ```
 
-`X-Api-Key: nxk_…` works too. For scripts and dashboards, use the stable addresses described in [Building for Noxa](api.md). Requests signed with a key or a token in a header don't need the `X-Noxa` header that browsers send.
+Changing your password or turning on two-factor authentication deletes your keys (a key made with a stolen session must not outlive them): create again the ones you still need. `X-Api-Key: nxk_…` works too. For scripts and dashboards, use the stable addresses described in [Building for Noxa](api.md). Requests signed with a key or a token in a header don't need the `X-Noxa` header that browsers send.
 
 **For app developers:** an app can get its access with the same code flow instead of asking for a password:
 
 1. `POST /api/link/start` with `{"name": "My app", "kind": "device"}` (a session) or `"kind": "api"` (an API key), and the header `X-Noxa: 1`. The answer holds `display` (the code to show), `path` (`/link?code=…`, for a QR code), `secret`, `interval` and `expires_in` (10 minutes).
-2. Show the code and `<server>/link`, then every `interval` seconds `POST /api/link/poll` with `{"secret": "…"}`. The answer is `pending`, `denied`, or `approved` with a `token`: a session token (also set as a cookie) or an API key, to send as `Authorization: Bearer <token>`. A 410 means the code expired: ask for a new one.
+2. Show the code and `<server>/link`, then every `interval` seconds `POST /api/link/poll` with `{"secret": "…"}`. The answer is `pending`, `denied`, or `approved` with a `token`: a session token (also set as a cookie) or an API key, to send as `Authorization: Bearer <token>`. A 410 means the code expired: ask for a new one. A token that stops working (device signed out, key deleted) gets a 401. When an app that sends its token in a header switches profile (`POST /api/profiles/<id>/switch`), the answer holds the new profile's `token`: the old one no longer works.
 
 ## Offline downloads
 

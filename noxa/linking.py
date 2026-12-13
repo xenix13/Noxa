@@ -184,8 +184,6 @@ def register(app, ctx, x):
         name = " ".join(str(req.json().get("name") or "").split())[:60]
         if not name:
             raise HTTPError(400, "Donnez un nom à la clé (par exemple : Home Assistant)")
-        if db.scalar("SELECT COUNT(*) FROM api_keys WHERE user_id=?", (req.user["id"],)) >= 50:
-            raise HTTPError(400, "50 clés au plus : supprimez celles qui ne servent plus")
         kid, key = new_api_key(db, req.user["id"], name)
         return {"id": kid, "name": name, "key": key}
 

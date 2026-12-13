@@ -191,7 +191,8 @@ async function enableTwoFactor(rerender) {
     } },
   ]);
   if (!done) return;
-  toast(tr('Double authentification activée'), 'ok');
+  toast(done.api_keys_deleted ? tr('Double authentification activée. Vos clés d’API ont été supprimées : recréez celles qui servent encore.')
+    : tr('Double authentification activée'), 'ok');
   await showRecoveryCodes(done.recovery_codes);
   await refreshMe();
   rerender();
@@ -486,9 +487,10 @@ function accountPage(id, body, rerender) {
       h('button.btn', { onclick: async () => {
         if (nw.value !== nw2.value) { toast(tr('Les mots de passe ne correspondent pas'), 'bad'); return; }
         try {
-          await put('/api/me/password', { current: cur.value, new: nw.value });
+          const r = await put('/api/me/password', { current: cur.value, new: nw.value });
           cur.value = nw.value = nw2.value = '';
-          toast(tr('Mot de passe modifié. Les autres sessions ont été déconnectées.'), 'ok');
+          toast(r.api_keys_deleted ? tr('Mot de passe modifié. Les autres sessions et vos clés d’API ont été supprimées : recréez celles qui servent encore.')
+            : tr('Mot de passe modifié. Les autres sessions ont été déconnectées.'), 'ok');
         } catch (e) { toast(e.message, 'bad'); }
       } }, tr('Changer le mot de passe')));
     // interface language, specific to this account (language names stay in their own language)

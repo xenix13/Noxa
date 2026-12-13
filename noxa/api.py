@@ -12,7 +12,7 @@ import time
 import types
 
 from . import __version__, apps, backup, books, catalog, cold, coldfree, health, limits, opensubs, stats, themes, tracking, whisper, collections_api, discover, dlna, federation, i18n, linking, push, remote, livetv, media, notify, photos, publicapi, suggest, syncplay, tasks, update
-from .auth import API_KEY_DENIED, Throttle, load_user
+from .auth import API_KEY_DENIED, Throttle, bearer, load_user
 from .chapters import ChapterImages
 from .db import DB
 from .downloads import Downloads
@@ -215,9 +215,12 @@ def build_app(ctx):
                 log.info("Administration depuis %s par %s : %s %s", req.fed_peer["name"], req.user["username"],
                          req.method, req.path)
         else:
-            # CSRF protection: another site cannot add this header without the server's consent (CORS)
-            # (X-Seance: the same header under Noxa's former internal name, still sent by apps older than 4.5)
             req.user = load_user(db, req)
+            if not req.user and bearer(req) and auth not in (None, "setup"):
+                # a Noxa token in a header that is no longer valid (device signed out, key deleted): sign in again
+                raise HTTPError(401, "Connexion requise")
+            # CSRF protection: another site cannot add this header without the server's consent (CORS)
+            # (X-Seance: the same header under Noxa's former internal name, still sent by apps older than 4.5).
             # A valid token in a header (app, script, API key) is not sent by the browser on its own: no CSRF risk.
             if req.method != "GET" and not req.header_auth and "1" not in (req.headers.get("X-Noxa"), req.headers.get("X-Seance")):
                 req.user = None

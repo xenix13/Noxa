@@ -1844,6 +1844,9 @@ class SeanceTest(unittest.TestCase):
             self.assertEqual([(c["tmdb_id"], c["season"], c["date"]) for c in ns["results"]], [(9201, 3, "2099-01-15")])
             call = next(q for p_, q in reversed(TMDB.calls) if p_ == "/discover/tv" and "air_date.gte" in q)
             self.assertIn("first_air_date.lte", call)
+            self.lea.call("GET", "/api/discover/browse?type=tv&sort=new_seasons&provider=8")
+            self.assertTrue(any(p_ == "/discover/tv" and "air_date.gte" in q and q.get("with_watch_providers") == "8"
+                                for p_, q in TMDB.calls))  # the chosen service is kept
             # anime: Japanese animation; popular is no longer this week's trend
             self.assertEqual(self.lea.call("GET", "/api/discover/browse?type=tv&sort=upcoming&anime=1")[0], 200)
             call = next(q for p_, q in reversed(TMDB.calls) if p_ == "/discover/tv" and "with_original_language" in q)
@@ -1947,6 +1950,27 @@ class SeanceTest(unittest.TestCase):
             self.assertEqual(r["shows"] + r["episodes"], [])
             st, home = dev.call("GET", "/api/home")
             self.assertNotIn("Animes", [row["library"]["title"] for row in home["rows"]])
+            # public API: the counts follow the same parental control
+            st, k = dev.call("POST", "/api/me/apikeys", {"name": "Tom"})
+            self.assertEqual(st, 200, k)
+            st, stats = Client(self.base).call("GET", "/api/v1/stats", headers={"X-Api-Key": k["key"]})
+            self.assertEqual((st, stats["movies"], stats["shows"], stats["episodes"]), (200, 3, 0, 0), stats)
+            st, libs = Client(self.base).call("GET", "/api/v1/libraries", headers={"X-Api-Key": k["key"]})
+            self.assertEqual({l["title"]: l["item_count"] for l in libs}["Animes"], 0)
+            dev.call("DELETE", f"/api/me/apikeys/{k['id']}")
+            # an app that sends its token in a header gets the new profile's token back
+            token = next(c.value for c in dev.jar if c.name == "seance_session")
+            app = Client(self.base)
+            bearer = {"Authorization": "Bearer " + token}
+            st, r = app.call("POST", f"/api/profiles/{by['alex']['id']}/switch", {"password": "motdepasse1"},
+                             csrf=False, headers=bearer)
+            self.assertEqual(st, 200, r)
+            self.assertEqual(app.call("GET", "/api/me", headers=bearer)[0], 401)  # the old token is gone
+            st, me = app.call("GET", "/api/me", headers={"Authorization": "Bearer " + r["token"]})
+            self.assertEqual((st, me["user"]["username"]), (200, "alex"))
+            dev.jar.clear()
+            dev.call("POST", "/api/login", {"username": "alex", "password": "motdepasse1"})
+            dev.call("POST", f"/api/profiles/{kid['id']}/switch", {"pin": "1234"})
             # back to the admin account: password required (no PIN)
             self.assertEqual(dev.call("POST", f"/api/profiles/{by['alex']['id']}/switch", {"password": "faux"})[0], 400)
             st, r = dev.call("POST", f"/api/profiles/{by['alex']['id']}/switch", {"password": "motdepasse1"})

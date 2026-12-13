@@ -167,7 +167,10 @@ class LinkingTest(unittest.TestCase):
                                    ("POST", "/api/me/2fa/setup", {}),
                                    ("DELETE", "/api/me/sessions/1", None),
                                    ("POST", "/api/link/ABCD2345/approve", {}),
-                                   ("POST", "/api/logout", {})):
+                                   ("POST", "/api/logout", {}),
+                                   # nor the other accounts' (an administrator's key): password, PIN, 2FA reset
+                                   ("PUT", "/api/admin/users/2", {"password": "volemoncompte"}),
+                                   ("POST", "/api/admin/users/1/2fa/reset", {})):
             st, err = script.call(method, path, body, csrf=False, headers=auth)
             self.assertEqual(st, 403, (path, err))
         # a header with a wrong key does not fall back on the cookie of the same client
@@ -176,7 +179,7 @@ class LinkingTest(unittest.TestCase):
         self.assertEqual(st, 401)
         st, _ = self.admin.call("PUT", "/api/me/language", {"language": "fr"}, csrf=False,
                                 headers={"Authorization": "Bearer " + fake})
-        self.assertEqual(st, 403)
+        self.assertEqual(st, 401)  # "sign in again", not "missing header": the app must know its key is gone
         # what a proxy in front of Noxa puts in Authorization (basic auth, its own token) is not Noxa's:
         # the cookie keeps working, and the anti-CSRF header is still required
         for other in ("Basic YWxleDpzZWNyZXQ=", "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbGV4In0.c2lnbmF0dXJl"):
@@ -188,6 +191,31 @@ class LinkingTest(unittest.TestCase):
         self.assertEqual(self.admin.call("DELETE", f"/api/me/apikeys/{k['id']}")[0], 200)
         self.assertEqual(script.call("GET", "/api/me", headers=auth)[0], 401)
         self.assertEqual(self.admin.call("DELETE", f"/api/me/apikeys/{k['id']}")[0], 404)
+
+    def test_new_password_or_2fa_removes_the_keys(self):
+        st, u = self.admin.call("POST", "/api/admin/users", {"username": "zoe", "password": "motdepasse3"})
+        self.assertEqual(st, 200, u)
+        zoe = self.login("zoe", "motdepasse3")
+        st, k = zoe.call("POST", "/api/me/apikeys", {"name": "script"})
+        auth = {"X-Api-Key": k["key"]}
+        self.assertEqual(Client(self.base).call("GET", "/api/me", headers=auth)[0], 200)
+        st, r = zoe.call("PUT", "/api/me/password", {"current": "motdepasse3", "new": "motdepasse4"})
+        self.assertEqual((st, r["api_keys_deleted"]), (200, 1))
+        self.assertEqual(Client(self.base).call("GET", "/api/me", headers=auth)[0], 401)
+        self.assertEqual(zoe.call("GET", "/api/me")[0], 200)  # the session that changed it stays
+        self.admin.call("DELETE", f"/api/admin/users/{u['id']}")
+
+    def test_key_limit_also_for_keys_given_by_code(self):
+        from noxa import auth
+        uid = self.ctx.db.scalar("SELECT id FROM users WHERE username='alex'")
+        n = self.ctx.db.scalar("SELECT COUNT(*) FROM api_keys WHERE user_id=?", (uid,))
+        made = [auth.new_api_key(self.ctx.db, uid, "k")[0] for _ in range(auth.MAX_API_KEYS - n)]
+        try:
+            with self.assertRaises(Exception):
+                auth.new_api_key(self.ctx.db, uid, "one too many")
+        finally:
+            for kid in made:
+                self.ctx.db.run("DELETE FROM api_keys WHERE id=?", (kid,))
 
     def test_disabled_account_key_refused(self):
         lea = self.login("lea", "motdepasse2")

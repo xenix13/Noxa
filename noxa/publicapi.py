@@ -66,9 +66,12 @@ def register(app, ctx, x):
     @app.route("GET", "/api/v1/libraries")
     def libraries(req):
         libs = internal(req, "/api/libraries")
+        af, aa = x.age_filter(req.user)
+        # what /libraries/{id}/items lists: movies or shows (photo, audiobook… libraries count 0 here)
         counts = {str(r["library_id"]): r["n"] for r in db.all(
-            "SELECT library_id, COUNT(*) AS n FROM items WHERE type IN ('movie','show','photo','book','track') "
-            "GROUP BY library_id")}
+            "SELECT i.library_id, COUNT(*) AS n FROM items i LEFT JOIN items sh ON sh.id=i.show_id "
+            "WHERE i.type IN ('movie','show')" + af +
+            " GROUP BY i.library_id", aa)}
         return [{"id": l["id"], "title": l["title"], "type": l["type"], "item_count": counts.get(l["id"], 0),
                  "server": l.get("server")} for l in libs]
 
@@ -123,8 +126,12 @@ def register(app, ctx, x):
         """Counts for a dashboard widget (Homepage, Homarr...): what the account can see."""
         allowed = sorted(int(i) for i in x.allowed_set(req.user))
         marks = ",".join("?" * len(allowed)) or "NULL"
+        af, aa = x.age_filter(req.user)
+        # episodes follow their show's age rating: counted through the show (sh), as the interface does
         n = {r["type"]: r["n"] for r in db.all(
-            f"SELECT type, COUNT(*) AS n FROM items WHERE library_id IN ({marks}) GROUP BY type", allowed)}
+            f"SELECT i.type, COUNT(*) AS n FROM items i LEFT JOIN items sh ON sh.id=i.show_id "
+            f"WHERE i.library_id IN ({marks}) AND i.type IN ('movie','show','episode')" + af + " GROUP BY i.type",
+            [*allowed, *aa])}
         out = {"movies": n.get("movie", 0), "shows": n.get("show", 0), "episodes": n.get("episode", 0),
                "libraries": len(allowed), "active_sessions": None}
         if req.user["is_admin"]:

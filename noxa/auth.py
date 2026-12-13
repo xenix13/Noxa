@@ -156,11 +156,16 @@ API_KEY_PREFIX = "nxk_"
 # what an API key cannot do: the account's security (password, two-factor, PIN, keys, devices, profiles) stays
 # in the hands of a person signed in
 API_KEY_DENIED = re.compile(r"^/api/(me/(password|2fa|pin|apikeys|sessions)|link/[^/]+/(approve|deny)|logout"
-                            r"|profiles/\d+/switch)")
+                            r"|profiles/\d+/switch|admin/users)")  # admin/users: passwords, PINs and 2FA of every account
+
+
+MAX_API_KEYS = 50
 
 
 def new_api_key(db, user_id, name):
     """-> (id, key). The key is shown once: only its hash is stored."""
+    if db.scalar("SELECT COUNT(*) FROM api_keys WHERE user_id=?", (user_id,)) >= MAX_API_KEYS:
+        raise HTTPError(400, "50 clés au plus : supprimez celles qui ne servent plus")
     key = API_KEY_PREFIX + secrets.token_urlsafe(32)
     kid = db.run("INSERT INTO api_keys(user_id,name,token_hash,hint,created_at) VALUES(?,?,?,?,?)",
                  (user_id, (name or "")[:60] or "API", _token_hash(key), key[-4:], int(time.time()))).lastrowid

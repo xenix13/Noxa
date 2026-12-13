@@ -687,6 +687,8 @@ export default {
   "Séries": "Shows",
   "Populaires": "Popular",
   "Les plus récents": "Most recent",
+  "Mot de passe modifié. Les autres sessions et vos clés d’API ont été supprimées : recréez celles qui servent encore.": "Password changed. Your other sessions and API keys were removed: create again the keys you still need.",
+  "Double authentification activée. Vos clés d’API ont été supprimées : recréez celles qui servent encore.": "Two-factor authentication on. Your API keys were removed: create again the keys you still need.",
   "Nouvelles saisons": "New seasons",
   "Nouvelles saisons à venir": "Upcoming new seasons",
   "Animés": "Anime",

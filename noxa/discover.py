@@ -260,7 +260,7 @@ def register(app, ctx, x):
         """TMDB catalogue: popular, trending, upcoming, new seasons, recent or top rated; per service, per genre,
         or anime only (Japanese animation)."""
         if sort == "new_seasons":
-            return new_seasons(page, genre, anime) if kind == "tv" else browse(kind, provider, "upcoming", page, genre, anime)
+            return new_seasons(page, genre, anime, provider) if kind == "tv" else browse(kind, provider, "upcoming", page, genre, anime)
         if sort == "trending" and not provider and not genre and not anime:
             r = tget(f"/trending/{kind}/week", page=page)
             return [card(res, kind) for res in r.get("results", [])], int(r.get("total_pages") or 1)
@@ -295,7 +295,7 @@ def register(app, ctx, x):
         r = tget(f"/discover/{kind}", **params)
         return [card(res, kind) for res in r.get("results", [])], int(r.get("total_pages") or 1)
 
-    def new_seasons(page, genre, anime):
+    def new_seasons(page, genre, anime, provider=None):
         """Shows already running whose next episode is the first of a new season, in the next 3 months.
         TMDB cannot filter on that: shows with an episode soon, then their next episode is checked one by one."""
         today = date.today()
@@ -303,6 +303,9 @@ def register(app, ctx, x):
                   "air_date.gte": (today + timedelta(days=1)).isoformat(),
                   "air_date.lte": (today + timedelta(days=90)).isoformat(),
                   "first_air_date.lte": (today - timedelta(days=120)).isoformat()}
+        if provider:
+            params.update({"watch_region": region(), "with_watch_monetization_types": "flatrate|free|ads",
+                           "with_watch_providers": str(provider)})
         genres_wanted = [str(genre)] if genre else []
         if anime:
             genres_wanted.append(ANIMATION)
