@@ -36,7 +36,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 IMAGES = {
-    "noxa": "ghcr.io/xenix13/noxa:4.5.1",
+    "noxa": "ghcr.io/xenix13/noxa:4.5.2",
     "jellyfin": "jellyfin/jellyfin:10.11.11",
     "plex": "plexinc/pms-docker:1.43.6.11212-fa660d0cd",
 }
@@ -118,7 +118,7 @@ class Sampler(threading.Thread):
         self.container, self.samples, self.stop_flag = container, [], False
         self.out = open(out, "a") if out else None
         if self.out and self.out.tell() == 0:
-            self.out.write("time,cpu_percent_of_one_core,memory_mb\n")
+            self.out.write("time,cpu_percent_of_one_core,memory_mb,process_memory_mb\n")
 
     def run(self):
         last = None
@@ -154,24 +154,29 @@ class Sampler(threading.Thread):
             m = s.get("memory_stats") or {}
             st = m.get("stats") or {}
             mem = max(0, m.get("usage", 0) - st.get("inactive_file", st.get("total_inactive_file", 0)))
+            # memory of the processes themselves, without any file cache (cgroup v2 "anon", v1 "rss"): a leak shows
+            # here, while the cache of files read recently comes and goes with the reading
+            anon = st.get("anon", st.get("total_rss", st.get("rss", 0)))
             now = time.time()
-            self.samples.append((now, pct, mem))
+            self.samples.append((now, pct, mem, anon))
             if self.out:
-                self.out.write(f"{now:.1f},{pct:.1f},{mem / 2**20:.1f}\n")
+                self.out.write(f"{now:.1f},{pct:.1f},{mem / 2**20:.1f},{anon / 2**20:.1f}\n")
                 if len(self.samples) % 60 == 0:
                     self.out.flush()
 
     def window(self, t0, t1):
-        return [(c, m) for t, c, m in self.samples if t0 <= t <= t1]
+        return [(c, m, a) for t, c, m, a in self.samples if t0 <= t <= t1]
 
     def summary(self, t0, t1):
         w = self.window(t0, t1)
         if not w:
             return {}
-        cpu = [c for c, _ in w]
-        mem = [m for _, m in w]
+        cpu = [c for c, _, _ in w]
+        mem = [m for _, m, _ in w]
+        anon = [a for _, _, a in w]
         return {"cpu_avg": round(statistics.mean(cpu), 1), "cpu_max": round(max(cpu), 1),
                 "mem_avg_mb": round(statistics.mean(mem) / 2**20), "mem_max_mb": round(max(mem) / 2**20),
+                "proc_mem_avg_mb": round(statistics.mean(anon) / 2**20), "proc_mem_max_mb": round(max(anon) / 2**20),
                 "seconds": round(t1 - t0)}
 
 
@@ -446,10 +451,21 @@ class Jellyfin(Server):
     def h(self):
         return {"Authorization": f'{self.AUTH}, Token="{self.token}"'}
 
+    def _retry(self, method, path, body=None, headers=None, tries=90):
+        """Jellyfin 10.11 restarts its web server during the first start (database migrations): a refused
+        connection there means "not yet", not a failure."""
+        for n in range(tries):
+            try:
+                return call(method, self.base + path, body, headers)
+            except (OSError, http.client.HTTPException):
+                if n == tries - 1:
+                    raise
+                time.sleep(2)
+
     def setup(self, settings=None):
-        wait_http(self.base + "/System/Info/Public")
-        for _ in range(60):  # the wizard answers a little after the server
-            if call("GET", self.base + "/Startup/User")[0] == 200:
+        wait_http(self.base + "/System/Info/Public", timeout=600)
+        for _ in range(90):  # the wizard answers a little after the server
+            if self._retry("GET", "/Startup/User")[0] == 200:
                 break
             time.sleep(2)
         for path, body in (("/Startup/Configuration", {"UICulture": "en-US", "MetadataCountryCode": "US",
@@ -457,11 +473,12 @@ class Jellyfin(Server):
                            ("/Startup/User", {"Name": USER, "Password": PASSWORD}),
                            ("/Startup/RemoteAccess", {"EnableRemoteAccess": True, "EnableAutomaticPortMapping": False}),
                            ("/Startup/Complete", None)):
-            st, r = call("POST", self.base + path, body if body is not None else b"")
+            st, r = self._retry("POST", path, body if body is not None else b"")
             if st not in (200, 204):
                 raise Failed(f"{path}: {st} {r}")
-        st, r = call("POST", self.base + "/Users/AuthenticateByName", {"Username": USER, "Pw": PASSWORD},
-                     {"Authorization": self.AUTH})
+        wait_http(self.base + "/System/Info/Public", timeout=600)  # it may restart once more after the wizard
+        st, r = self._retry("POST", "/Users/AuthenticateByName", {"Username": USER, "Pw": PASSWORD},
+                            {"Authorization": self.AUTH})
         if st != 200:
             raise Failed(f"login: {st} {r}")
         self.token, self.uid = r["AccessToken"], r["User"]["Id"]
@@ -774,7 +791,7 @@ def bench_server(cls, args, outdir):
             # an average, not a maximum: every server wakes up now and then (Plex sits at ~4 % when idle),
             # so "never above 3 %" was never reached and every server waited the full 15 minutes
             w = sampler.window(time.time() - 60, time.time())
-            if len(w) >= 45 and statistics.mean(c for c, _ in w) < 5:
+            if len(w) >= 45 and statistics.mean(c for c, _, _ in w) < 5:
                 break
         res["background_work_s"] = round(max(0, time.time() - t2 - 60), 1) if time.time() - t2 < limit \
             else f"> {limit}"
@@ -830,9 +847,9 @@ def bench_server(cls, args, outdir):
         try:
             sampler.stop_flag = True
             with open(os.path.join(outdir, f"samples-{s.name}.csv"), "w") as f:
-                f.write("time,cpu_percent_of_one_core,memory_mb\n")
-                for t, c, m in sampler.samples:
-                    f.write(f"{t:.1f},{c:.1f},{m / 2**20:.1f}\n")
+                f.write("time,cpu_percent_of_one_core,memory_mb,process_memory_mb\n")
+                for t, c, m, a in sampler.samples:
+                    f.write(f"{t:.1f},{c:.1f},{m / 2**20:.1f},{a / 2**20:.1f}\n")
         except NameError:
             pass
         s.stop()

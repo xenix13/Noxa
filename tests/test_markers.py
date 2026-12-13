@@ -92,3 +92,25 @@ class ChapterImagesTest(unittest.TestCase):
         self.assertTrue(ci.has_all(item))
         self.assertEqual(ci.extract_all(item), 0)  # everything is done (or noted impossible)
         self.assertTrue(os.path.isfile(ci.get(item, 0)))
+
+
+class FingerprintMatchTest(unittest.TestCase):
+    def test_silence_does_not_make_the_comparison_quadratic(self):
+        """A value repeated thousands of times (silence) used to make the comparison quadratic: over a second of pure
+        Python per pair of episodes, holding up every request of the server during the analysis of a library."""
+        import random
+        import time
+
+        from noxa.introdetect import POINT, common_segment
+        rnd = random.Random(4)
+        song = [rnd.getrandbits(32) for _ in range(int(60 / POINT))]  # the opening
+        n = int(10 * 60 / POINT)  # 10 minutes analysed
+        a = [7] * (n - len(song) - 200) + song + [rnd.getrandbits(32) for _ in range(200)]
+        b = [rnd.getrandbits(32) for _ in range(100)] + [7] * (n - len(song) - 300) + song + \
+            [rnd.getrandbits(32) for _ in range(200)]
+        t = time.time()
+        seg = common_segment(a, b, 15, 130)
+        self.assertLess(time.time() - t, 0.3)
+        (a0, a1), (b0, b1) = seg
+        self.assertAlmostEqual(a1, (n - 200) * POINT, delta=1)  # ends with the song
+        self.assertAlmostEqual(b1, (n - 200) * POINT, delta=1)
