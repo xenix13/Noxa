@@ -439,6 +439,27 @@ class SeanceTest(unittest.TestCase):
         self.admin.call("POST", "/api/stop", {"stream": p["stream"]})
         self.admin.call("PUT", "/api/admin/settings", {"max_transcodes": 2})
 
+    def test_conversion_resumes_after_a_pause(self):
+        m = self.movie("Brume")
+        st, p = self.admin.call("POST", "/api/play", {"id": m["id"]})
+        self.assertEqual(p["mode"], "transcode")
+        hls_segment(self.admin, p["url"], n=0)
+        s = self.ctx.transcoder.get(p["stream"])
+        # long pause: nobody asks for a segment, ffmpeg stops but the stream stays
+        s.last_access -= 200
+        self.assertIn(p["stream"], self.ctx.transcoder.idle(150))
+        self.ctx.transcoder.sleep(p["stream"])
+        self.assertIsNone(s.proc)
+        self.assertEqual(self.ctx.transcoder.counts(), (0, 0))  # a paused stream holds no conversion slot
+        # back from the pause: the next segment starts ffmpeg again, the header is the same
+        base = p["url"].rsplit("/", 1)[0]
+        st, init, _ = self.admin.call("GET", base + "/init.mp4", raw=True)
+        self.assertEqual(st, 200)
+        st, seg, _ = self.admin.call("GET", base + "/2.m4s", raw=True)
+        self.assertEqual(st, 200)
+        self.assertEqual(ffprobe_codec(init + seg), "h264")
+        self.admin.call("POST", "/api/stop", {"stream": p["stream"]})
+
     def test_pgs_rendered_by_browser(self):
         m = self.movie("Brume")
         st, d = self.admin.call("GET", f"/api/items/{m['id']}")
@@ -1805,6 +1826,9 @@ class SeanceTest(unittest.TestCase):
             # recherche
             st, sr = self.lea.call("GET", "/api/discover/search?q=netflix")
             self.assertEqual({c["title"] for c in sr["results"]}, {"Film Netflix", "Série Netflix"})
+            # a title only known in Japanese is shown with its English name
+            st, sr = self.lea.call("GET", "/api/discover/search?q=mera")
+            self.assertEqual([c["title"] for c in sr["results"]], ["Mera x Death"])
             # the movie arrives in the library: it moves from wish to the real list
             row = self.ctx.db.one("SELECT * FROM items WHERE title='Nuit polaire'")
             self.ctx.db.run("INSERT INTO wishlist(user_id,media_type,tmdb_id,title,added_at) "

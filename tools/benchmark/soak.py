@@ -396,7 +396,7 @@ def soak_server(name, args, lib, outdir, save):
         while time.time() - t < args.settle:
             time.sleep(15)
             w = sampler.window(time.time() - 60, time.time())
-            if len(w) >= 45 and statistics.mean(c for c, _ in w) < 5:
+            if len(w) >= 45 and statistics.mean(c for c, _, _ in w) < 5:
                 break
         res["background_work_s"] = round(max(0, time.time() - t - 60)) if time.time() - t < args.settle else f"> {args.settle}"
         mark("background work", t)
@@ -574,8 +574,9 @@ def endurance(s, res, sampler, direct, convert, ids, budget_end, args, outdir, s
             time.sleep(5)
         stop.set()
         times = [ms for ms, _ in probes]
+        quiet = sampler.summary(t_busy, time.time())
         hour = {"cycle": n, "start": round(t0), "busy": sampler.summary(t0, t_busy),
-                "quiet_mem_mb": sampler.summary(t_busy, time.time()).get("mem_avg_mb"),
+                "quiet_mem_mb": quiet.get("mem_avg_mb"), "quiet_proc_mem_mb": quiet.get("proc_mem_avg_mb"),
                 "players_kept_up": sum(1 for r in out_direct if r["ok"]),
                 "conversion_ok": bool(out_conv and out_conv[0]["ok"]),
                 "conversion_speed_x": out_conv[0].get("speed_x") if out_conv else None,
@@ -585,22 +586,29 @@ def endurance(s, res, sampler, direct, convert, ids, budget_end, args, outdir, s
         log(f"  cycle {n}: {hour['players_kept_up']}/2 players, conversion {'ok' if hour['conversion_ok'] else 'FAILED'}, "
             f"quiet memory {hour['quiet_mem_mb']} MB, errors {hour['errors']}")
         save()
+    def trend(points):
+        """MB per day (least squares) of [(time, MB)]."""
+        if len(points) < 3:
+            return None
+        x0 = points[0][0]
+        xs, ys = [(t - x0) / 86400 for t, _ in points], [m for _, m in points]
+        mx, my = statistics.mean(xs), statistics.mean(ys)
+        den = sum((x - mx) ** 2 for x in xs)
+        return round(sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / den, 1) if den else None
+
     if hours:
         mem = [(h["start"], h["quiet_mem_mb"]) for h in hours if h["quiet_mem_mb"] is not None]
-        slope = None
-        if len(mem) >= 3:
-            x0 = mem[0][0]
-            xs, ys = [(t - x0) / 86400 for t, _ in mem], [m for _, m in mem]
-            mx, my = statistics.mean(xs), statistics.mean(ys)
-            den = sum((x - mx) ** 2 for x in xs)
-            slope = round(sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / den, 1) if den else None
+        proc = [(h["start"], h["quiet_proc_mem_mb"]) for h in hours if h.get("quiet_proc_mem_mb") is not None]
+        slope = trend(mem)
         res["endurance_summary"] = {
             "cycles": len(hours), "errors": sum(h["errors"] for h in hours),
             "players_kept_up_pct": round(100 * sum(h["players_kept_up"] for h in hours) / (2 * len(hours))),
             "conversions_ok_pct": round(100 * sum(h["conversion_ok"] for h in hours) / len(hours)),
             "probe_p95_ms_first": hours[0]["probe_p95_ms"], "probe_p95_ms_last": hours[-1]["probe_p95_ms"],
             "quiet_mem_mb_first": mem[0][1] if mem else None, "quiet_mem_mb_last": mem[-1][1] if mem else None,
-            "quiet_mem_mb_per_day": slope}
+            "quiet_mem_mb_per_day": slope,
+            "quiet_proc_mem_mb_first": proc[0][1] if proc else None, "quiet_proc_mem_mb_last": proc[-1][1] if proc else None,
+            "quiet_proc_mem_mb_per_day": trend(proc)}
         save()
 
 
@@ -649,7 +657,8 @@ def summary_md(data):
     table([("Version", ["image"], ""), ("Start and setup", ["startup_s"], " s"),
            ("Scan", ["scan", "duration_s"], " s"), ("Movies / episodes found", [lambda r: f"{r['scan']['movies']} / {r['scan']['episodes']}"], ""),
            ("Scan: memory peak", ["scan", "mem_max_mb"], " MB"), ("Background work after the scan", ["background_work_s"], " s"),
-           ("Idle: CPU", ["idle", "cpu_avg"], " %"), ("Idle: memory", ["idle", "mem_avg_mb"], " MB")])
+           ("Idle: CPU", ["idle", "cpu_avg"], " %"), ("Idle: memory", ["idle", "mem_avg_mb"], " MB"),
+           ("Idle: process memory (no file cache)", ["idle", "proc_mem_avg_mb"], " MB")])
     L.append("## Response times, one request at a time")
     rows = []
     for req in ("library page", "movie details", "search"):
@@ -690,11 +699,14 @@ def summary_md(data):
            ("Quiet memory, first hour", ["endurance_summary", "quiet_mem_mb_first"], " MB"),
            ("Quiet memory, last hour", ["endurance_summary", "quiet_mem_mb_last"], " MB"),
            ("Memory trend", ["endurance_summary", "quiet_mem_mb_per_day"], " MB/day"),
+           ("Process memory (no file cache), first hour", ["endurance_summary", "quiet_proc_mem_mb_first"], " MB"),
+           ("Process memory (no file cache), last hour", ["endurance_summary", "quiet_proc_mem_mb_last"], " MB"),
+           ("Process memory trend (a leak shows here)", ["endurance_summary", "quiet_proc_mem_mb_per_day"], " MB/day"),
            ("Container restarts", ["restarts"], ""), ("Killed for lack of memory", [lambda r: {True: "yes", False: "no"}.get(r.get("oom_killed"))], "")])
     failed = [n for n in names if not res[n].get("ok")]
     if failed:
         L += ["Not completed:"] + [f"- {n}: {res[n].get('error', 'still running')}" for n in failed] + [""]
-    L.append("Raw samples: samples-<server>.csv (time, CPU, memory once a second); results.json has every step, "
+    L.append("Raw samples: samples-<server>.csv (time, CPU, memory, process memory once a second); results.json has every step, "
              "with its start and end time in `steps`. Method: tools/benchmark/soak.py in the Noxa repository.")
     return "\n".join(L) + "\n"
 

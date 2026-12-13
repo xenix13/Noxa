@@ -254,9 +254,15 @@ def janitor(ctx, stop_event):
         db = ctx.db
         try:
             now = int(time.time())
+            # a conversion nobody reads (pause): ffmpeg stops, the session stays so the playback resumes as is
             for sid in ctx.transcoder.idle(150):
-                ctx.transcoder.stop(sid)
+                ctx.transcoder.sleep(sid)
+            # the player reports itself even while paused: a stream silent for 10 minutes was closed without a goodbye
             db.run("DELETE FROM streams WHERE last_seen < ?", (now - 600,))
+            alive = {r["id"] for r in db.all("SELECT id FROM streams")}
+            for sid in ctx.transcoder.idle(60):  # (a stream being created has its row a moment later)
+                if sid not in alive:
+                    ctx.transcoder.stop(sid)
             db.run("DELETE FROM sessions WHERE expires_at < ?", (now,))
             ctx.live.reap()
             ctx.together.reap()
