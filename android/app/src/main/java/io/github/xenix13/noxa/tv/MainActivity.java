@@ -93,6 +93,7 @@ public class MainActivity extends Activity {
         Api.obj("/api/me", me -> {
             Session.load(me);
             reset(new BrowseScreen(this));
+            Updater.checkDaily(this);
         }, e -> {
             if (e.code == 401) reset(new CodeLoginScreen(this));
             else Ui.toast(this, e.getMessage());

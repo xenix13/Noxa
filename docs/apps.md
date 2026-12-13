@@ -110,6 +110,8 @@ Movies, episodes or whole seasons can be downloaded to watch without a connectio
 
 Apps check your server every 6 hours. Windows and Linux (AppImage) install the new version on restart; Android downloads the APK and offers to install it; macOS and the `.deb` offer to download the new version.
 
+**Android TV** (from 5.0) checks once a day when the home screen opens, or on demand with *Settings → Check for updates*. It downloads the new APK from your server and hands it to Android's installer, which asks for confirmation. The first time, Android asks you to allow Noxa to install apps. The TV app has the server's version number: updating the server brings the matching TV app. TV apps older than 5.0 can't update themselves: install 5.0 once by hand (`<server>/tv` with *Downloader*), over the existing app.
+
 **Android apps, once, with Noxa 4.5:** the Android and Android TV apps changed their internal id (from `fr.nexis.…` to `io.github.xenix13.noxa…`), and Android cannot update an app over one with another id. So the 4.5 apps install **next to** the old ones instead of replacing them:
 
 1. Install the new app as usual (*Install app*, or `<server>/tv` with *Downloader* on a TV).

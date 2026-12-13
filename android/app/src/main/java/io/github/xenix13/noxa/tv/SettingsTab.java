@@ -63,6 +63,7 @@ final class SettingsTab extends BrowseScreen.Tab {
                 .setMessage(Tr.t("Vous devrez vous reconnecter sur le nouveau serveur."))
                 .setPositiveButton(Tr.t("Changer"), (d, w) -> act.reset(new SetupScreen(act, null)))
                 .setNegativeButton(Tr.t("Annuler"), null).show());
+        item(Tr.t("Rechercher une mise à jour"), BuildConfig.VERSION_NAME, null, () -> Updater.check(act, true));
         TextView hint = Ui.text(act, Tr.t("Langues audio et sous-titres, qualité, épisode suivant : ces réglages suivent votre compte et se changent depuis le téléphone ou l'ordinateur."), 15, Ui.MUTED);
         hint.setPadding(dp(4), dp(28), 0, 0);
         list.addView(hint, new LinearLayout.LayoutParams(dp(820), ViewGroup.LayoutParams.WRAP_CONTENT));

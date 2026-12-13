@@ -278,9 +278,13 @@ jobs:
           python3 - > out/noxa-apps.json <<'PY'
           import json, re
           g = open("android/mobile/build.gradle").read()
+          # the TV app follows the server's version (versionCode a*10000+b*100+c, see "Compilation de l'APK")
+          v = re.search(r'__version__ = "(.+?)"', open("noxa/__init__.py").read()).group(1)
+          a, b, c = (int(x) for x in v.split(".")[:3])
           print(json.dumps({
               "desktop": json.load(open("apps/desktop/package.json"))["version"],
               "android": {"version": re.search(r"versionName '([^']+)'", g).group(1), "code": int(re.search(r"versionCode (\d+)", g).group(1))},
+              "tv": {"version": v, "code": a * 10000 + b * 100 + c},
           }))
           PY
           ls -la out

@@ -155,6 +155,18 @@ final class Tr {
         en("Changer de serveur ?", "Change server?");
         en("Vous devrez vous reconnecter sur le nouveau serveur.", "You will have to sign in again on the new server.");
         en("Noxa pour Android TV, version ", "Noxa for Android TV, version ");
+        en("Rechercher une mise à jour", "Check for updates");
+        en("Ce serveur ne publie pas encore l'application TV.", "This server does not publish the TV app yet.");
+        en("L'application est à jour (version ", "The app is up to date (version ");
+        en("Mise à jour disponible : version ", "Update available: version ");
+        en("Une nouvelle version de l'application TV est disponible sur votre serveur Noxa. L'installer maintenant ? Vos réglages et votre connexion sont conservés.", "A new version of the TV app is available on your Noxa server. Install it now? Your settings and sign-in are kept.");
+        en("Mettre à jour", "Update");
+        en("Plus tard", "Later");
+        en("Autorisez Noxa à installer des applications, puis relancez la mise à jour.", "Allow Noxa to install apps, then start the update again.");
+        en("Téléchargement de la mise à jour…", "Downloading the update…");
+        en("Échec du téléchargement (HTTP ", "Download failed (HTTP ");
+        en("Échec du téléchargement : ", "Download failed: ");
+        en("Impossible d'ouvrir l'installateur d'Android.", "Could not open the Android installer.");
         en("Activé", "On");
         en("Désactivé", "Off");
         en("Adresse du serveur Noxa", "Noxa server address");

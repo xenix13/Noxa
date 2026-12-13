@@ -49,7 +49,7 @@ export const PLATFORMS = [
 
 export function card(p, data, here) {
   const avail = new Map((data ? data.apps : []).map((a) => [a.id, a]));
-  const ver = data && data.versions ? (p.id === 'android' ? data.versions.android : ['windows', 'macos', 'linux'].includes(p.id) ? data.versions.desktop : null) : null;
+  const ver = data && data.versions ? (p.id === 'android' ? data.versions.android : p.id === 'tv' ? data.versions.tv : ['windows', 'macos', 'linux'].includes(p.id) ? data.versions.desktop : null) : null;
   return h('section.app-card', { class: here ? 'app-card here' : 'app-card', id: `app-${p.id}` },
     h('div.app-head', h('span.app-logo', platformLogo(p.logo, 34), p.tv ? h('span.app-tv', icon('tv')) : null),
       h('div', h('h2', p.name), h('div.muted.small', p.devices())),
