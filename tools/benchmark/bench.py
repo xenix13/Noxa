@@ -36,7 +36,7 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 IMAGES = {
-    "noxa": "ghcr.io/xenix13/noxa:4.5.2",
+    "noxa": "ghcr.io/xenix13/noxa:4.5.3",
     "jellyfin": "jellyfin/jellyfin:10.11.11",
     "plex": "plexinc/pms-docker:1.43.6.11212-fa660d0cd",
 }

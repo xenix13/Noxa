@@ -218,7 +218,7 @@ def build_app(ctx):
             # (X-Seance: the same header under Noxa's former internal name, still sent by apps older than 4.5)
             if req.method != "GET" and "1" not in (req.headers.get("X-Noxa"), req.headers.get("X-Seance")):
                 raise HTTPError(403, "En-tête de requête manquant")
-            req.user = load_user(db, req)
+            req.user = load_user(db, req, ctx.cookie_secure)
         i18n.set_lang(i18n.request_language(req, db))
         if auth == "user" and not req.user:
             raise HTTPError(401, "Connexion requise")

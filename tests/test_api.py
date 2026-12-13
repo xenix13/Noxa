@@ -174,6 +174,25 @@ class SeanceTest(unittest.TestCase):
             out += eps
         return show, d, out
 
+    def test_sessions_last_while_used(self):
+        db = self.ctx.db
+        tv, web = Client(self.base), Client(self.base)
+        tv.call("POST", "/api/login", {"username": "lea", "password": "motdepasse2"},
+                headers={"User-Agent": "NoxaApp/4.5.3 (Android TV)"})
+        web.call("POST", "/api/login", {"username": "lea", "password": "motdepasse2"}, headers={"User-Agent": "Firefox"})
+        rows = {r["user_agent"]: r for r in db.all("SELECT * FROM sessions WHERE user_agent IN ('Firefox', ?)",
+                                                    ("NoxaApp/4.5.3 (Android TV)",))}
+        days = lambda r: round((r["expires_at"] - time.time()) / 86400)
+        self.assertEqual(days(rows["NoxaApp/4.5.3 (Android TV)"]), 365)  # the apps: a year without use
+        self.assertEqual(days(rows["Firefox"]), 30)
+        # in use: the expiry moves back, and the cookie with it
+        h = rows["Firefox"]["token_hash"]
+        db.run("UPDATE sessions SET last_seen=last_seen-400, expires_at=? WHERE token_hash=?", (int(time.time()) + 86400, h))
+        st, body, hdrs = web.call("GET", "/api/me", raw=True)
+        self.assertEqual(st, 200)
+        self.assertIn("Max-Age=2592000", hdrs.get("Set-Cookie", ""))
+        self.assertEqual(days(db.one("SELECT expires_at FROM sessions WHERE token_hash=?", (h,))), 30)
+
     def test_admin_system_load(self):
         st, r = self.admin.call("GET", "/api/admin/system")
         self.assertEqual(st, 200, r)
