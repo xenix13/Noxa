@@ -51,11 +51,12 @@ export function discoverCard(c, opts = {}) {
     ask.hidden = !(opts.request && !c.item_id && !c.status);
   };
   ask.onclick = (e) => { e.preventDefault(); e.stopPropagation(); quickRequest(c, ask, paint); };
-  const upcoming = opts.date && c.date && c.date > new Date().toISOString().slice(0, 10);
+  const upcoming = (opts.date || c.season) && c.date && c.date > new Date().toISOString().slice(0, 10);
   const card = h('a.card.poster.dcard', { href: titleHref(c), title: c.title },
     h('div.card-img', c.poster ? h('img', { src: tmdbImg(c.poster), alt: '', loading: 'lazy' }) : h('div.noimg', c.title), badge, ask),
     h('div.card-title', c.title),
-    h('div.card-sub', [upcoming ? shortDate(c.date) : c.year, c.media_type === 'tv' ? tr('Série') : tr('Film')].filter(Boolean).join(' · ')));
+    h('div.card-sub', [upcoming ? shortDate(c.date) : c.year,
+      c.season ? tr('Saison {number}', { number: c.season }) : c.media_type === 'tv' ? tr('Série') : tr('Film')].filter(Boolean).join(' · ')));
   paint();
   return card;
 }
@@ -81,18 +82,21 @@ function searchBox(value, onSearch) {
 }
 
 const SORT_LABELS = () => [['popular', tr('Populaires')], ['trending', tr('Tendances')], ['upcoming', tr('À venir')],
-  ['recent', tr('Les plus récents')], ['rating', tr('Les mieux notés')]];
+  ['new_seasons', tr('Nouvelles saisons')], ['recent', tr('Les plus récents')], ['rating', tr('Les mieux notés')]];
 const browseHref = (o) => `#/discover?${new URLSearchParams(Object.entries(o).filter(([, v]) => v).map(([k, v]) => [k, String(v)]))}`;
 const SECTION_TITLES = () => ({ upcoming_movie: tr('Films à venir'), upcoming_tv: tr('Séries à venir'),
+  new_seasons: tr('Nouvelles saisons à venir'), anime: tr('Animés populaires'), upcoming_anime: tr('Animés à venir'),
   popular_movie: tr('Films populaires'), popular_tv: tr('Séries populaires') });
 
 // shortcuts at the top of Discover: the most useful lists in one click
 function shortcuts(active) {
   const items = [[tr('Tendances'), { sort: 'trending', type: 'movie' }], [tr('Films à venir'), { sort: 'upcoming', type: 'movie' }],
-    [tr('Séries à venir'), { sort: 'upcoming', type: 'tv' }], [tr('Films populaires'), { sort: 'popular', type: 'movie' }],
-    [tr('Séries populaires'), { sort: 'popular', type: 'tv' }], [tr('Les mieux notés'), { sort: 'rating', type: 'movie' }]];
+    [tr('Séries à venir'), { sort: 'upcoming', type: 'tv' }], [tr('Nouvelles saisons'), { sort: 'new_seasons', type: 'tv' }],
+    [tr('Animés'), { sort: 'popular', type: 'tv', anime: 1 }], [tr('Animés à venir'), { sort: 'upcoming', type: 'tv', anime: 1 }],
+    [tr('Films populaires'), { sort: 'popular', type: 'movie' }], [tr('Séries populaires'), { sort: 'popular', type: 'tv' }],
+    [tr('Les mieux notés'), { sort: 'rating', type: 'movie' }]];
   return h('div.discover-chips', items.map(([label, o]) => h('a.chip-link', { href: browseHref(o),
-    class: active && active.sort === o.sort && active.type === o.type ? 'chip-link active' : 'chip-link' }, label)));
+    class: active && active.sort === o.sort && active.type === o.type && !active.anime === !o.anime ? 'chip-link active' : 'chip-link' }, label)));
 }
 
 export async function renderDiscover(main, ctx) {
@@ -125,7 +129,7 @@ export async function renderDiscover(main, ctx) {
     await search(q);
     return;
   }
-  if (provider || ctx.query.get('sort') || ctx.query.get('type') || ctx.query.get('genre')) return renderBrowse(main, head, Number(provider) || 0, ctx);
+  if (provider || ctx.query.get('sort') || ctx.query.get('type') || ctx.query.get('genre') || ctx.query.get('anime')) return renderBrowse(main, head, Number(provider) || 0, ctx);
   const data = await get('/api/discover/home');
   if (!ctx.isCurrent()) return;
   const intro = data.seerr ? null : h('p.muted.small.discover-note', state.me.user.is_admin
@@ -136,7 +140,7 @@ export async function renderDiscover(main, ctx) {
   clear(main, head, shortcuts(null), intro,
     row(tr('Tendances de la semaine'), data.trending, dcard, { href: browseHref({ sort: 'trending', type: 'movie' }) }),
     (data.sections || []).map((s) => row(titles[s.key] || s.key, s.items,
-      (c) => discoverCard(c, { request: data.seerr, date: s.sort === 'upcoming' }), { href: browseHref({ sort: s.sort, type: s.type }) })),
+      (c) => discoverCard(c, { request: data.seerr, date: s.sort === 'upcoming' }), { href: browseHref({ sort: s.sort, type: s.type, anime: s.anime ? 1 : '' }) })),
     data.providers.map((p) => row(h('span.provider-title', p.logo ? h('img.provider-logo', { src: tmdbImg(p.logo, 'logo'), alt: '' }) : null,
       tr('Sur {name}', { name: p.name })), p.items, dcard, { href: `#/discover?provider=${p.id}` })),
     !data.providers.length && !data.trending.length ? h('div.empty', tr('Catalogue indisponible pour le moment.')) : null,
@@ -149,11 +153,12 @@ async function renderBrowse(main, head, provider, ctx) {
   const sorts = SORT_LABELS();
   const sort = sorts.some(([v]) => v === ctx.query.get('sort')) ? ctx.query.get('sort') : 'popular';
   const genre = Number(ctx.query.get('genre')) || 0;
+  const anime = ctx.query.get('anime') === '1' ? 1 : 0;
   const go = (k, v) => {
-    const o = { provider: provider || '', type, sort, genre: genre || '' };
+    const o = { provider: provider || '', type, sort, genre: genre || '', anime: anime || '' };
     o[k] = v;
     if (k === 'type') o.genre = '';                                   // genres differ between movies and shows
-    if ((o.provider || o.genre) && o.sort === 'trending') o.sort = 'popular'; // trending: no filter
+    if ((o.provider || o.genre || o.anime) && o.sort === 'trending') o.sort = 'popular'; // trending: no filter
     location.hash = browseHref(o);
   };
   const grid = h('div.grid');
@@ -165,13 +170,15 @@ async function renderBrowse(main, head, provider, ctx) {
   const sortSel = select(sorts, sort, { onchange: (e) => go('sort', e.target.value), 'aria-label': tr('Trier') });
   const genreSel = h('select', { 'aria-label': tr('Genre'), onchange: (e) => go('genre', e.target.value) }, h('option', { value: '' }, tr('Tous les genres')));
   const provSel = h('select', { 'aria-label': tr('Service'), onchange: (e) => go('provider', e.target.value) }, h('option', { value: '' }, tr('Tous les services')));
-  clear(main, head, shortcuts(provider || genre ? null : { sort, type }),
-    h('div.browse-head', title), h('div.filters-row', tabs, h('div.filters-selects', sortSel, genreSel, provSel)), grid, more);
+  const animeBox = h('label.check-row.anime-only', h('input', { type: 'checkbox', checked: !!anime, onchange: (e) => go('anime', e.target.checked ? 1 : '') }),
+    h('span', tr('Animés uniquement')));
+  clear(main, head, shortcuts(provider || genre ? null : { sort, type, anime }),
+    h('div.browse-head', title), h('div.filters-row', tabs, h('div.filters-selects', sortSel, genreSel, provSel, animeBox)), grid, more);
   let page = 0, pages = 1, filled = false;
   const load = async () => {
     page += 1;
     more.replaceChildren(spinner());
-    const r = await get(`/api/discover/browse?provider=${provider}&type=${type}&sort=${sort}&genre=${genre}&page=${page}`);
+    const r = await get(`/api/discover/browse?provider=${provider}&type=${type}&sort=${sort}&genre=${genre}&anime=${anime}&page=${page}`);
     if (!ctx.isCurrent()) return;
     pages = r.pages;
     if (!filled) {
@@ -181,7 +188,7 @@ async function renderBrowse(main, head, provider, ctx) {
       const label = (sorts.find(([v]) => v === sort) || sorts[0])[1];
       // (replaceChildren writes "null" as is: no empty value in the list)
       title.replaceChildren(...[r.provider && r.provider.logo ? h('img.provider-logo.big', { src: tmdbImg(r.provider.logo, 'logo'), alt: '' }) : null,
-        [r.provider ? r.provider.name : null, type === 'tv' ? tr('Séries') : tr('Films'), label].filter(Boolean).join(' · ')].filter(Boolean));
+        [r.provider ? r.provider.name : null, anime ? tr('Animés') : type === 'tv' ? tr('Séries') : tr('Films'), label].filter(Boolean).join(' · ')].filter(Boolean));
       document.title = `${tr('Découvrir')} · Noxa`;
     }
     grid.append(...r.results.map((c) => discoverCard(c, { request: r.seerr, date: sort === 'upcoming' })));

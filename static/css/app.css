@@ -631,6 +631,7 @@ textarea { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px soli
 .filters-row .tabs { margin-bottom: 0; }
 .filters-row select { width: auto; }
 .filters-selects { display: flex; gap: 8px; flex-wrap: wrap; }
+.filters-selects .anime-only { background: none; padding: 4px 6px; white-space: nowrap; }
 .discover-chips { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 22px; }
 .chip-link { padding: 7px 14px; border-radius: 99px; border: 1px solid var(--line); background: var(--surface); color: var(--text);
   text-decoration: none; font-size: 14px; white-space: nowrap; }

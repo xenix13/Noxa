@@ -36,6 +36,7 @@ FALLBACK_NAMES = {8: "Netflix", 119: "Prime Video", 337: "Disney+", 381: "Canal+
                   531: "Paramount+", 283: "Crunchyroll", 415: "ADN"}
 IMG_PATH = re.compile(r"^/[A-Za-z0-9_-]{4,80}\.(?:jpg|jpeg|png|svg)$")
 IMG_SIZES = {"poster": "w342", "backdrop": "w1280", "logo": "w154", "still": "w300", "profile": "w185"}
+ANIMATION = "16"  # TMDB genre id, the same for movies and shows; with the Japanese language: anime
 STATUS = {2: "pending", 3: "processing", 4: "partial", 5: "available", 6: "blocked", 7: "deleted"}
 SORTS = {
     "movie": {"popular": "popularity.desc", "recent": "primary_release_date.desc", "rating": "vote_average.desc"},
@@ -119,6 +120,8 @@ def register(app, ctx, x):
     img_dir = os.path.join(ctx.data_dir, "cache", "discover")
     os.makedirs(img_dir, exist_ok=True)
     pool = concurrent.futures.ThreadPoolExecutor(6, thread_name_prefix="discover")
+    # details read by a list that is itself built in `pool`: their own threads, so a full pool cannot wait on itself
+    details = concurrent.futures.ThreadPoolExecutor(4, thread_name_prefix="discover-details")
 
     def tmdb():
         t = ctx.metadata.tmdb()
@@ -253,17 +256,24 @@ def register(app, ctx, x):
                                 "logo": p.get("logo_path")}
         return [out[p] for p in FEATURED if p in out]
 
-    def browse(kind, provider, sort="popular", page=1, genre=0):
-        """TMDB catalogue: popular, trending, upcoming, recent or top rated; per service and per genre."""
-        if sort == "trending" and not provider and not genre:
+    def browse(kind, provider, sort="popular", page=1, genre=0, anime=False):
+        """TMDB catalogue: popular, trending, upcoming, new seasons, recent or top rated; per service, per genre,
+        or anime only (Japanese animation)."""
+        if sort == "new_seasons":
+            return new_seasons(page, genre, anime) if kind == "tv" else browse(kind, provider, "upcoming", page, genre, anime)
+        if sort == "trending" and not provider and not genre and not anime:
             r = tget(f"/trending/{kind}/week", page=page)
             return [card(res, kind) for res in r.get("results", [])], int(r.get("total_pages") or 1)
         params = {"sort_by": SORTS[kind].get(sort, "popularity.desc"), "page": page, "include_adult": "false"}
         if provider:
             params.update({"watch_region": region(), "with_watch_monetization_types": "flatrate|free|ads",
                            "with_watch_providers": str(provider)})
-        if genre:
-            params["with_genres"] = str(genre)
+        genres_wanted = [str(genre)] if genre else []
+        if anime:
+            genres_wanted.append(ANIMATION)
+            params["with_original_language"] = "ja"
+        if genres_wanted:
+            params["with_genres"] = ",".join(dict.fromkeys(genres_wanted))  # comma: all of them
         today = date.today()
         field = "primary_release_date" if kind == "movie" else "first_air_date"
         if sort == "upcoming":  # not released yet: from tomorrow, over a year, the most awaited first
@@ -271,13 +281,52 @@ def register(app, ctx, x):
             params[field + ".lte"] = (today + timedelta(days=365)).isoformat()
             if kind == "movie":
                 params["region"] = region()
+        if sort == "popular" and not provider:
+            # what many people watched over the last years, not this week's buzz (that is "trending"):
+            # TMDB's popularity is mostly the last days, so both lists used to show the same titles
+            params["sort_by"] = "vote_count.desc"
+            params[field + ".gte"] = (today - timedelta(days=3 * 365)).isoformat()
+            params[field + ".lte"] = today.isoformat()
         if sort == "recent":
             params[field + ".lte"] = today.isoformat()
             params["vote_count.gte"] = 5
         if sort == "rating":
-            params["vote_count.gte"] = 300
+            params["vote_count.gte"] = 300 if not anime else 50
         r = tget(f"/discover/{kind}", **params)
         return [card(res, kind) for res in r.get("results", [])], int(r.get("total_pages") or 1)
+
+    def new_seasons(page, genre, anime):
+        """Shows already running whose next episode is the first of a new season, in the next 3 months.
+        TMDB cannot filter on that: shows with an episode soon, then their next episode is checked one by one."""
+        today = date.today()
+        params = {"sort_by": "popularity.desc", "page": page, "include_adult": "false",
+                  "air_date.gte": (today + timedelta(days=1)).isoformat(),
+                  "air_date.lte": (today + timedelta(days=90)).isoformat(),
+                  "first_air_date.lte": (today - timedelta(days=120)).isoformat()}
+        genres_wanted = [str(genre)] if genre else []
+        if anime:
+            genres_wanted.append(ANIMATION)
+            params["with_original_language"] = "ja"
+        if genres_wanted:
+            params["with_genres"] = ",".join(dict.fromkeys(genres_wanted))
+        r = tget("/discover/tv", **params)
+        found = [res for res in r.get("results", []) if res.get("id")]
+
+        def next_episode(res):
+            try:
+                ep = tget(f"/tv/{int(res['id'])}").get("next_episode_to_air") or {}
+            except HTTPError:
+                return None
+            if ep.get("episode_number") != 1 or (ep.get("season_number") or 0) < 2 or not ep.get("air_date"):
+                return None
+            c = card(res, "tv")
+            if c:
+                c.update(date=ep["air_date"], season=ep["season_number"])
+            return c
+
+        cards = [c for c in details.map(next_episode, found) if c]
+        cards.sort(key=lambda c: c["date"])
+        return cards, int(r.get("total_pages") or 1)
 
     def genres(kind):
         try:
@@ -287,8 +336,10 @@ def register(app, ctx, x):
             return []
 
     # rows of the Discover home, besides the trends and the services: (key, type, sort)
-    SECTIONS = (("upcoming_movie", "movie", "upcoming"), ("upcoming_tv", "tv", "upcoming"),
-                ("popular_movie", "movie", "popular"), ("popular_tv", "tv", "popular"))
+    SECTIONS = (("upcoming_movie", "movie", "upcoming", False), ("upcoming_tv", "tv", "upcoming", False),
+                ("new_seasons", "tv", "new_seasons", False), ("anime", "tv", "popular", True),
+                ("upcoming_anime", "tv", "upcoming", True),
+                ("popular_movie", "movie", "popular", False), ("popular_tv", "tv", "popular", False))
 
     @app.route("GET", "/api/discover/home")
     def discover_home(req):
@@ -296,7 +347,7 @@ def register(app, ctx, x):
         provs = providers()
         jobs = {pool.submit(browse, k, p["id"]): (p["id"], k) for p in provs for k in ("movie", "tv")}
         trend = pool.submit(tget, "/trending/all/week")
-        extra = {key: pool.submit(browse, kind, None, sort) for key, kind, sort in SECTIONS}
+        extra = {key: pool.submit(browse, kind, None, sort, 1, 0, anime) for key, kind, sort, anime in SECTIONS}
         rows = {}
         for f, (pid, kind) in jobs.items():
             try:
@@ -315,13 +366,13 @@ def register(app, ctx, x):
                 mixed += [c for c in (tv[i] if i < len(tv) else None, mv[i] if i < len(mv) else None) if c]
             out_rows.append({**p, "items": decorate(user, mixed[:24])})
         sections = []
-        for key, kind, sort in SECTIONS:
+        for key, kind, sort, anime in SECTIONS:
             try:
                 items = decorate(user, extra[key].result()[0][:20])
             except HTTPError:
                 items = []
             if items:
-                sections.append({"key": key, "type": kind, "sort": sort, "items": items})
+                sections.append({"key": key, "type": kind, "sort": sort, "anime": anime, "items": items})
         return {"region": region(), "seerr": seerr().enabled, "trending": decorate(user, trending[:20]),
                 "sections": sections, "providers": out_rows}
 
@@ -333,10 +384,10 @@ def register(app, ctx, x):
         provider = req.int_arg("provider", 0, lo=0)
         page = req.int_arg("page", 1, lo=1, hi=50)
         sort = req.arg("sort") or "popular"
-        if sort not in ("popular", "trending", "upcoming", "recent", "rating"):
+        if sort not in ("popular", "trending", "upcoming", "new_seasons", "recent", "rating"):
             raise HTTPError(400, "Tri invalide")
         genre = req.int_arg("genre", 0, lo=0)
-        cards, pages = browse(kind, provider or None, sort, page, genre)
+        cards, pages = browse(kind, provider or None, sort, page, genre, req.arg("anime") == "1")
         provs = providers()
         prov = next((p for p in provs if p["id"] == provider), None)
         return {"page": page, "pages": min(pages, 50), "provider": prov, "providers": provs, "genres": genres(kind),

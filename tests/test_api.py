@@ -1829,13 +1829,29 @@ class SeanceTest(unittest.TestCase):
             self.assertEqual(len(home["trending"]), 4)  # people are left out
             # "upcoming" and "popular" rows (movies, shows), and full list sorted by upcoming release
             self.assertEqual([x["key"] for x in home["sections"]],
-                             ["upcoming_movie", "upcoming_tv", "popular_movie", "popular_tv"])
+                             ["upcoming_movie", "upcoming_tv", "new_seasons", "anime", "upcoming_anime",
+                              "popular_movie", "popular_tv"])
             st, up = self.lea.call("GET", "/api/discover/browse?type=tv&sort=upcoming")
             self.assertEqual((st, up["seerr"], bool(up["results"])), (200, False, True), up)
-            call = next(q for p_, q in reversed(TMDB.calls) if p_ == "/discover/tv" and "first_air_date.gte" in q)
+            call = next(q for p_, q in reversed(TMDB.calls) if p_ == "/discover/tv" and "first_air_date.gte" in q
+                        and q.get("sort_by") == "popularity.desc")
             self.assertGreater(call["first_air_date.gte"], time.strftime("%Y-%m-%d"))
             self.assertNotIn("with_watch_providers", call)
             self.assertEqual(self.lea.call("GET", "/api/discover/browse?sort=nimporte")[0], 400)
+            # new seasons: shows already running whose next episode starts a season
+            st, ns = self.lea.call("GET", "/api/discover/browse?type=tv&sort=new_seasons")
+            self.assertEqual(st, 200, ns)
+            self.assertEqual([(c["tmdb_id"], c["season"], c["date"]) for c in ns["results"]], [(9201, 3, "2099-01-15")])
+            call = next(q for p_, q in reversed(TMDB.calls) if p_ == "/discover/tv" and "air_date.gte" in q)
+            self.assertIn("first_air_date.lte", call)
+            # anime: Japanese animation; popular is no longer this week's trend
+            self.assertEqual(self.lea.call("GET", "/api/discover/browse?type=tv&sort=upcoming&anime=1")[0], 200)
+            call = next(q for p_, q in reversed(TMDB.calls) if p_ == "/discover/tv" and "with_original_language" in q)
+            self.assertEqual((call["with_original_language"], call["with_genres"]), ("ja", "16"))
+            self.assertEqual(self.lea.call("GET", "/api/discover/browse?type=movie&sort=popular")[0], 200)
+            self.assertTrue(any(p_ == "/discover/movie" and q.get("sort_by") == "vote_count.desc"
+                                and "primary_release_date.gte" in q for p_, q in TMDB.calls))
+            self.assertTrue(next(s_ for s_ in home["sections"] if s_["key"] == "anime")["anime"])
             self.assertEqual(self.lea.call("POST", "/api/discover/request", {"type": "movie", "tmdb_id": 9101})[0], 409)
             st, body, h = self.lea.call("GET", "/api/discover/img?p=/p9101.jpg&k=poster", raw=True)
             self.assertEqual((st, body[:2]), (200, b"\xff\xd8"))

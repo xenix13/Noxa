@@ -240,6 +240,7 @@ class FakeTMDB:
                                           "iso_639_1": "fr"}]},
                      **{"watch/providers": {"results": {"FR": {"flatrate": [PROVIDERS[0]]}}}})
             if parts[0] == "tv":
+                d["next_episode_to_air"] = {"season_number": 3, "episode_number": 1, "air_date": "2099-01-15"}
                 d["seasons"] = [{"season_number": 0, "name": "Spéciaux", "episode_count": 1},
                                 {"season_number": 1, "name": "Saison 1", "episode_count": 8, "air_date": "2023-01-01"},
                                 {"season_number": 2, "name": "Saison 2", "episode_count": 8, "air_date": "2024-01-01"}]
