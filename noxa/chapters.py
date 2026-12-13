@@ -80,11 +80,11 @@ class ChapterImages:
                 dest = self.path(item, n)
                 if self.done(item, n):
                     continue
-                if self._grab(item, c, dest):
+                if self._grab(item, c, dest, low=True):
                     made += 1
         return made
 
-    def _grab(self, item, chapter, dest):
+    def _grab(self, item, chapter, dest, low=False):
         if not item["key"] or not os.path.isfile(item["key"]) or media.is_strm(item["key"]):
             return False
         os.makedirs(os.path.dirname(dest), exist_ok=True)
@@ -103,7 +103,7 @@ class ChapterImages:
             at = max(0.0, min(at, end - 0.5)) if length > 1 else start
             tmp = f"{dest}.try.jpg"
             try:
-                media.grab_frame(item["key"], tmp, at, W, H)
+                media.grab_frame(item["key"], tmp, at, W, H, low=low)
             except (media.MediaError, OSError) as e:
                 log.debug("Image de chapitre de %s à %.0f s : %s", item["key"], at, e)
                 continue

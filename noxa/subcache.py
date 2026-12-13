@@ -292,6 +292,11 @@ class SubtitleCache:
 
     # ------------------------------------------------------------ travail
     def _streaming(self):
+        """Someone is watching, or about to: a playback is being prepared (its subtitles are extracted before the
+        stream exists). Background work steps aside in both cases."""
+        with self.lock:
+            if any(j.kind == "play" and not j.done.is_set() for j in self.jobs.values()):
+                return True
         try:
             return bool(self.ctx.db.scalar("SELECT COUNT(*) FROM streams WHERE last_seen > ?", (int(time.time()) - 90,)))
         except Exception:
@@ -303,11 +308,10 @@ class SubtitleCache:
                 return self.urgent.popitem(last=False)[0], "soon"
         streaming = self._streaming()
         with self.lock:
-            if self.idle:
-                # during a playback, the background queue still moves on, gently and one file at a time
-                if streaming and any(j.kind == "gentle" and not j.done.is_set() for j in self.jobs.values()):
-                    return None, None
-                return self.idle.popitem(last=False)[0], ("gentle" if streaming else "idle")
+            # the background queue waits while someone watches: reading a whole file competes with the stream for
+            # the network share, and ffmpeg 7 can no longer cap its read rate
+            if self.idle and not streaming:
+                return self.idle.popitem(last=False)[0], "idle"
         return None, None
 
     def _worker(self):
@@ -524,9 +528,11 @@ class SubtitleCache:
                         os.path.join(tmp, f"{i}.ass")]
         cmd += ["-progress", "pipe:1", "-nostats"]
         duration = (item["duration_ms"] or 0) * 1000  # in microseconds
-        nice = 0 if job.kind == "play" else 10
+        pre = None
+        if job.kind != "play":  # next episode ("soon"): low priority; background: only when the machine is free
+            cmd, pre = media.background(cmd, idle=job.kind != "soon")
         p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-                             preexec_fn=lambda: os.nice(nice))
+                             preexec_fn=pre)
         err = []
         t = threading.Thread(target=lambda: err.append(p.stderr.read()), daemon=True)
         t.start()

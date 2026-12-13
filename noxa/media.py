@@ -106,6 +106,17 @@ def ffmpeg_major():
     return _version[0]
 
 
+IONICE = shutil.which("ionice")
+
+
+def background(cmd, idle=True):
+    """Background work (never a playback): lowest CPU priority, and the disk only when nobody else needs it.
+    -> (command, preexec_fn) for subprocess."""
+    io = ["-c", "3"] if idle else ["-c", "2", "-n", "7"]
+    nice = 19 if idle else 10
+    return ([IONICE, *io, *cmd] if IONICE else list(cmd)), (lambda: os.nice(nice))
+
+
 def readrate_ok():
     """-readrate usable to spare the network share. Since ffmpeg 7, rate-limited reading freezes half-way
     on some files (seen with ffmpeg 8.0: preparation stuck in the middle of the file): it is left out,
@@ -118,9 +129,12 @@ def available():
     return bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
 
 
-def run(cmd, timeout=120, input_bytes=None):
+def run(cmd, timeout=120, input_bytes=None, low=False):
+    pre = None
+    if low:  # background work: lowest priority
+        cmd, pre = background(cmd)
     try:
-        p = subprocess.run(cmd, capture_output=True, timeout=timeout, input=input_bytes)
+        p = subprocess.run(cmd, capture_output=True, timeout=timeout, input=input_bytes, preexec_fn=pre)
     except subprocess.TimeoutExpired:
         raise MediaError("délai dépassé")
     except FileNotFoundError:
@@ -242,12 +256,12 @@ def resize_image(src, dest, w, h, crop=True, orient=None):
     _keep_image(tmp, dest)
 
 
-def grab_frame(video, dest, at_seconds, w, h):
+def grab_frame(video, dest, at_seconds, w, h, low=False):
     tmp = f"{dest}.{threading.get_ident()}.tmp.jpg"
     vf = f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}"
     with _image_slots:
         run([FFMPEG, "-y", "-v", "error", *LOCAL_ONLY, "-ss", f"{at_seconds:.2f}", "-i", video, "-vf", vf,
-             "-frames:v", "1", "-q:v", "4", tmp], timeout=90)
+             "-frames:v", "1", "-q:v", "4", tmp], timeout=90, low=low)
     _keep_image(tmp, dest)
 
 

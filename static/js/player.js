@@ -29,7 +29,8 @@ const REBUFFER = { direct: 6, copy: 15, transcode: 25 };
 // Buffer to wait for at a given fill rate (seconds of video received per second): at 2.5× real time and more,
 // the buffer keeps growing much faster than it is used, so a few seconds are enough to start.
 const fillTarget = (rate, target) => (rate >= 2.5 ? Math.min(target, 6) : rate >= 1.6 ? Math.min(target, 10) : target);
-const PREPARE_MAX = 10 * 60 * 1000;
+// longest wait for the subtitles before starting: then the video starts and they arrive during playback
+const PREPARE_MAX = 60 * 1000;
 
 
 // Playback speed and sleep timer: kept from one episode to the next (the player is recreated)
@@ -887,6 +888,9 @@ export async function renderPlayer(root, rk, ctx) {
       if (!video.paused) togglePlay();
       toast(tr('Minuterie : lecture mise en pause'));
     }
+    // during a pause the player still says it is there (once a minute): the server keeps the stream, and
+    // playback resumes where it was even after a long pause
+    if (video.paused && Date.now() - lastReport >= 60000) report('paused', true);
   }, 1000);
   const setSleep = (min) => {
     sleep.at = min > 0 ? Date.now() + min * 60000 : 0;

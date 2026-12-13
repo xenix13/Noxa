@@ -555,7 +555,11 @@ public class PlayerActivity extends Activity {
             timeCur.setText(Ui.clock(pos));
         }
         timeEnd.setText(dur > 0 ? Ui.clock(dur) : "");
-        if (player.isPlaying()) report("playing", false, false);
+        if (player.isPlaying()) {
+            report("playing", false, false);
+        } else if (SystemClock.elapsedRealtime() - lastReport >= 60_000) {
+            report("paused", true, false); // still here during a pause: the server keeps the stream
+        }
         JSONObject markers = session.optJSONObject("markers");
         JSONObject intro = markers == null ? null : markers.optJSONObject("intro");
         boolean inIntro = intro != null && pos >= intro.optLong("start") && pos < intro.optLong("end") - 1500;

@@ -582,6 +582,8 @@ class Transcoder:
             raise StreamError("Flux expiré")
         s.last_access = time.time()
         with s.lock:
+            if not s.proc and os.path.isfile(os.path.join(s.dir, INIT)):
+                return os.path.join(s.dir, INIT)  # after a pause: the header is already there
             if not s.proc:
                 self._spawn(s, s.start_index)
             first = s.run_start
@@ -628,6 +630,17 @@ class Transcoder:
         except OSError:
             pass
         s.paused = False
+
+    def sleep(self, sid):
+        """Nobody has asked for a segment for a while (pause): ffmpeg stops to free the processor, but the session
+        stays, so the playback resumes where it was (the next segment starts ffmpeg again)."""
+        s = self.get(sid)
+        if not s:
+            return
+        with s.lock:
+            if s.proc:
+                self._kill(s)
+                s.proc = None
 
     def stop(self, sid):
         with self.lock:

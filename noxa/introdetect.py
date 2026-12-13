@@ -24,6 +24,7 @@ POINT = 0.1238              # duration of a fingerprint point (s)
 MAX_BIT_DIFF = 6            # differing bits tolerated between two "identical" points
 MAX_GAP = int(3.5 / POINT)  # gap tolerated in a series (sound effects, dialogue on top…)
 TOP_SHIFTS = 8
+MAX_REPEATS = 8             # a value seen more often than this in a passage is ignored
 
 
 class FingerprintError(Exception):
@@ -49,8 +50,10 @@ def fingerprint(path, start, length):
     cmd = [media.FFMPEG, "-hide_banner", "-nostdin", "-v", "error", "-ss", f"{max(0.0, start):.2f}", "-t", f"{length:.2f}",
            *media.LOCAL_ONLY, "-i", path, "-map", "0:a:0", "-vn", "-sn", "-ac", "1", "-f", "chromaprint",
            "-fp_format", "raw", "-"]
+    cmd, pre = media.background(cmd)
     try:
-        p = subprocess.run(cmd, capture_output=True, timeout=max(120, int(length)), stdin=subprocess.DEVNULL)
+        p = subprocess.run(cmd, capture_output=True, timeout=max(120, int(length)), stdin=subprocess.DEVNULL,
+                           preexec_fn=pre)
     except subprocess.TimeoutExpired:
         raise FingerprintError("délai dépassé")
     except OSError as e:
@@ -67,6 +70,9 @@ def _shifts(a, b):
     index = {}
     for j, v in enumerate(b):
         index.setdefault(v, []).append(j)
+    # a value repeated many times (silence, a held note) says nothing about where the passages line up, and made
+    # this loop quadratic: minutes of pure Python holding up every request of the server
+    index = {v: js for v, js in index.items() if len(js) <= MAX_REPEATS}
     counts = {}
     for i, v in enumerate(a):
         for j in index.get(v, ()):
