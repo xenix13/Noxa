@@ -86,6 +86,11 @@ not do it, 404 when the title or library does not exist **or the profile may not
 Use the key of an administrator profile for the *Playing* count. [Homarr](https://homarr.dev) and other dashboards
 that can read a JSON address work the same way with `/api/v1/stats`.
 
+## Home Assistant
+
+The [Noxa integration for Home Assistant](https://github.com/xenix13/noxa-homeassistant) (installable with HACS) is built
+on this API: library counts, playback in progress and the latest additions as sensors, for dashboards and automations.
+
 ## Asking for more
 
 Missing an address or a field? Open an issue on [GitHub](https://github.com/xenix13/Noxa/issues) and describe what you
