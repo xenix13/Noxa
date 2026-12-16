@@ -233,8 +233,9 @@ class IntroTask(Task):
     id = "intros"
     name = "Détecter les intros et génériques"
     description = ("Pour les épisodes sans chapitres nommés : compare l'empreinte audio des épisodes d'une même saison "
-                   "pour trouver l'opening (bouton « Passer l'intro ») et le générique de fin (carte « Épisode "
-                   "suivant »). Il faut au moins deux épisodes dans la saison.")
+                   "pour trouver l'opening (bouton « Passer l'intro »), le générique de fin (carte « Épisode "
+                   "suivant ») et le résumé des épisodes précédents (bouton « Passer le récap »). Il faut au moins "
+                   "deux épisodes dans la saison.")
     category = "Lecture"
     heavy = True
     default = {"mode": "daily", "time": "03:00"}
@@ -243,6 +244,7 @@ class IntroTask(Task):
         opt_int("intro_minutes", "Chercher l'intro dans les premières", 10, 3, 25, "minutes"),
         opt_bool("credits", "Détecter aussi le générique de fin", True),
         opt_int("credits_minutes", "Chercher le générique dans les dernières", 6, 2, 15, "minutes"),
+        opt_bool("recaps", "Détecter aussi les résumés « précédemment » (lit une fois chaque épisode en entier)", True),
         opt_int("min_seconds", "Durée minimale d'une intro / d'un générique", 15, 5, 60, "secondes"),
         opt_int("max_seconds", "Durée maximale", 130, 60, 300, "secondes"),
         opt_bool("skip_chaptered", "Ignorer les épisodes dont les chapitres indiquent déjà l'intro", True),
@@ -258,7 +260,7 @@ class IntroTask(Task):
     def run(self, ctx, job, opts):
         db = ctx.db
         where, args = lib_clause(opts)
-        kinds = ["intro"] + (["credits"] if opts.get("credits", True) else [])
+        kinds = ["intro"] + (["credits"] if opts.get("credits", True) else []) + (["recap"] if opts.get("recaps", True) else [])
         seasons = db.all(f"SELECT DISTINCT i.parent_id AS sid FROM items i WHERE i.type='episode'{where}", args)
         found = analysed = 0
         todo = []
@@ -271,7 +273,7 @@ class IntroTask(Task):
         db.release()
         for n, (eps, need) in enumerate(todo, 1):
             job.progress = (n - 1) / max(1, len(todo))
-            for kind in kinds:
+            for kind in [k for k in kinds if k != "recap"]:
                 if not need[kind]:
                     continue
                 job.wait_idle()
@@ -314,9 +316,65 @@ class IntroTask(Task):
                                (str(e["id"]), kind, start, end))
                     mark_analysis(db, e, kind, {"start": seg[0], "end": seg[1]} if seg else {"found": False})
                 db.release()
+            if "recap" in kinds and need["recap"] and not (ctx.subtitles._streaming() and opts.get("pause_playback", True)):
+                f, a = self.recaps(ctx, job, opts, eps, need["recap"])
+                found, analysed = found + f, analysed + a
         if not todo:
             return "Tous les épisodes sont déjà analysés"
         return f"{found} repère(s) trouvé(s) sur {analysed} analyse(s)"
+
+    @staticmethod
+    def recaps(ctx, job, opts, eps, need):
+        """"Previously on…" of each episode: clips of the previous episode of the season at its start. Run after the
+        openings and credits, which are not part of it."""
+        db = ctx.db
+        found = analysed = 0
+        todo = {e["id"] for e in need}
+
+        def marker(e, kind):
+            probe = json.loads(e["probe"] or "{}")
+            m = from_chapters(probe.get("chapters") or [], probe.get("duration") or 0).get(kind)
+            r = db.one("SELECT start_ms, end_ms FROM markers WHERE rating_key=? AND kind=?", (str(e["id"]), kind))
+            if r:
+                m = {"start": r["start_ms"], "end": r["end_ms"], "source": "db"}
+            return (m["start"] / 1000, m["end"] / 1000, m["source"]) if m else None
+
+        for i, e in enumerate(eps):
+            if e["id"] not in todo:
+                continue
+            chap = marker(e, "recap")
+            if i == 0 or (chap and chap[2] == "chapters"):
+                mark_analysis(db, e, "recap", {"skipped": "chapters" if chap else "first"})
+                continue
+            job.wait_idle()
+            job.check()
+            if ctx.subtitles._streaming() and opts.get("pause_playback", True):
+                break  # resumed at the next run
+            prev = eps[i - 1]
+            job.message = f"{os.path.basename(os.path.dirname(e['key']))} · récap"
+            try:
+                head, _ = ctx.fingerprints.get(e, "head", int(opts.get("intro_minutes", 10)))
+                whole, _ = ctx.fingerprints.get(prev, "head", int((prev["duration_ms"] or 0) / 60000) + 1)
+            except introdetect.FingerprintError as err:
+                log.info("Récap de %s : %s", e["key"], err)
+                mark_analysis(db, e, "recap", {"found": False, "error": str(err)})
+                continue
+            intro, p_intro, p_credits = marker(e, "intro"), marker(prev, "intro"), marker(prev, "credits")
+            end_prev = (prev["duration_ms"] or 0) / 1000
+            skip_prev = [m[:2] for m in (p_intro,) if m]
+            # credits and what follows them (preview of the next episode, i.e. this one)
+            skip_prev.append((p_credits[0] if p_credits else max(0, end_prev - 90), end_prev + 1))
+            seg = introdetect.find_recap(head, whole, skip_head=[intro[:2]] if intro else [], skip_prev=skip_prev)
+            analysed += 1
+            if seg:
+                found += 1
+                db.run("INSERT INTO markers(rating_key,kind,start_ms,end_ms,source) VALUES(?,?,?,?,'audio') "
+                       "ON CONFLICT(rating_key,kind) DO UPDATE SET start_ms=excluded.start_ms, "
+                       "end_ms=excluded.end_ms, source='audio' WHERE markers.source<>'manual'",
+                       (str(e["id"]), "recap", int(seg[0] * 1000), int(seg[1] * 1000)))
+            mark_analysis(db, e, "recap", {"start": seg[0], "end": seg[1]} if seg else {"found": False})
+            db.release()
+        return found, analysed
 
 
 class SubtitlesTask(Task):

@@ -129,6 +129,75 @@ def common_segment(a, b, min_s, max_s):
     return (found[1], found[2]) if found else None
 
 
+def _runs(a, b, shift, min_pts):
+    """Every series of matching points (at least min_pts long) for this offset -> [(start, end)] in a, in points."""
+    lo, hi = max(0, -shift), min(len(a), len(b) - shift)
+    out, run_start, last = [], None, None
+    for i in range(lo, hi):
+        if (a[i] ^ b[i + shift]).bit_count() <= MAX_BIT_DIFF:
+            if run_start is None or i - last > int(1.5 / POINT):
+                if run_start is not None and last - run_start >= min_pts:
+                    out.append((run_start, last))
+                run_start = i
+            last = i
+    if run_start is not None and last - run_start >= min_pts:
+        out.append((run_start, last))
+    return out
+
+
+RECAP_CLIP = 2.5         # s: shortest clip of the previous episode counted
+RECAP_MIN = 12           # s: recap at least this long, made of clips for at least half of it
+RECAP_WITHIN = 6 * 60    # s: a recap starts in the first minutes of the episode
+RECAP_MERGE = 8          # s: clips closer than this belong to the same recap
+
+
+def find_recap(head, prev, skip_head=(), skip_prev=()):
+    """"Previously on…": passage at the start of an episode made of clips of the previous episode.
+
+    head: fingerprint of the start of the episode, prev: fingerprint of the whole previous episode (both from
+    second 0). skip_head: (start, end) passages of the episode to ignore (its opening, which the previous one also
+    has); skip_prev: passages of the previous episode that are not story (opening, credits, preview of the next
+    episode, which shows this one). -> (start, end) in seconds, or None."""
+    if not head or not prev:
+        return None
+    within = int(RECAP_WITHIN / POINT)
+    a = head[:within]
+    index = {}
+    for j, v in enumerate(prev):
+        index.setdefault(v, []).append(j)
+    index = {v: js for v, js in index.items() if len(js) <= MAX_REPEATS}
+    counts = {}
+    for i, v in enumerate(a):
+        for j in index.get(v, ()):
+            counts[j - i] = counts.get(j - i, 0) + 1
+    # a recap is a montage: each clip has its own offset, so many offsets are tried
+    shifts = [d for d, n in sorted(counts.items(), key=lambda kv: -kv[1]) if n >= 3][:60]
+    inside = lambda t, spans: any(s <= t <= e for s, e in spans)
+    clips = []
+    for d in shifts:
+        for s, e in _runs(a, prev, d, int(RECAP_CLIP / POINT)):
+            hs, he = s * POINT, e * POINT
+            ps, pe = (s + d) * POINT, (e + d) * POINT
+            if inside((hs + he) / 2, skip_head) or inside((ps + pe) / 2, skip_prev):
+                continue
+            clips.append((hs, he))
+    if not clips:
+        return None
+    clips.sort()
+    groups = [[clips[0][0], clips[0][1], clips[0][1] - clips[0][0]]]
+    for s, e in clips[1:]:
+        g = groups[-1]
+        if s <= g[1] + RECAP_MERGE:
+            g[2] += max(0.0, e - max(s, g[1]))
+            g[1] = max(g[1], e)
+        else:
+            groups.append([s, e, e - s])
+    for s, e, covered in groups:
+        if e - s >= RECAP_MIN and covered >= RECAP_MIN * 0.75 and covered >= (e - s) * 0.5:
+            return (s, e)
+    return None
+
+
 class FingerprintCache:
     """Fingerprints kept on disk (computing them reads the file again); key = file + passage analysed."""
 

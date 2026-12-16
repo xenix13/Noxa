@@ -89,7 +89,8 @@ It is slow (minutes to over an hour per movie on a CPU), runs one video at a tim
 - **Previews:** hovering or dragging the progress bar shows a thumbnail of the scene and the chapter name.
 - **Chapters:** marks on the bar and a thumbnail picker in the player (Chapters button or `C`) and on the title page.
 - **Skip intro / next episode:** openings and end credits are found from named chapters (`Opening`, `OP`, `Intro`, `Ending`, `ED`, `Credits`…). For files without named chapters, the *Detect intros and credits* task compares the **audio fingerprints** (Chromaprint) of the episodes of a season: the passage they share is the opening. It runs after each import and every night. Priority: manual marks, named chapters, audio fingerprint, then song-length chapters. Admins can fix the marks from the player's ⚙ menu.
-- **Skip recap:** a "Previously", "Recap"… chapter in the first third of an episode shows a separate **Skip recap** button, which can also be automatic (*Settings → Playback*).
+- **Skip recap:** a "Previously", "Recap"… chapter in the first third of an episode shows a separate **Skip recap** button, which can also be automatic (*Settings → Playback*). Without such a chapter, the same task finds the recap by sound: a passage in the first minutes made of clips of the **previous episode of the season** (its opening, end credits and "next episode" preview do not count). This reads each episode in full once; turn it off in the task's options (*Also detect "previously on" recaps*).
+- **Movies** have no opening song to skip: only chapters explicitly named *Opening credits* or *End credits* are used.
 - **Next episode** starts after a countdown; autoplay can be limited or turned off.
 
 ## The player

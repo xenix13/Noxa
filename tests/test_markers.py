@@ -114,3 +114,38 @@ class FingerprintMatchTest(unittest.TestCase):
         (a0, a1), (b0, b1) = seg
         self.assertAlmostEqual(a1, (n - 200) * POINT, delta=1)  # ends with the song
         self.assertAlmostEqual(b1, (n - 200) * POINT, delta=1)
+
+    def test_recap_made_of_clips_of_the_previous_episode(self):
+        """"Previously on…": clips of the previous episode at the start of this one. Its opening, which the previous
+        episode also has, and the preview of this episode at the end of the previous one are not a recap."""
+        import random
+        import time
+
+        from noxa.introdetect import POINT, find_recap
+        rnd = random.Random(7)
+        rand = lambda n: [rnd.getrandbits(32) for _ in range(n)]
+        p = lambda s: int(s / POINT)
+        prev = rand(p(24 * 60))
+        op = prev[p(90):p(180)]                      # previous episode's opening, 90 s
+        head = rand(p(10 * 60))
+        for at, src, length in ((10, 300, 8), (19, 610, 9), (29, 905, 6), (36, 1200, 10)):  # 4 clips from 10 s to 46 s
+            head[p(at):p(at) + p(length)] = prev[p(src):p(src) + p(length)]
+        head[p(120):p(120) + len(op)] = op           # same opening at 2 min
+        t = time.time()
+        rec = find_recap(head, prev, skip_head=[(120, 210)], skip_prev=[(90, 180)])
+        self.assertLess(time.time() - t, 2)
+        self.assertAlmostEqual(rec[0], 10, delta=1)
+        self.assertAlmostEqual(rec[1], 46, delta=1)
+        # without a recap, only the opening matches: nothing
+        plain = rand(p(10 * 60))
+        plain[p(60):p(60) + len(op)] = op
+        self.assertIsNone(find_recap(plain, prev, skip_head=[(60, 150)], skip_prev=[(90, 180)]))
+        # the preview of this episode at the end of the previous one (skipped) is not a recap either
+        prev2 = list(prev)
+        prev2[p(1400):p(1430)] = plain[p(20):p(50)]
+        self.assertIsNone(find_recap(plain, prev2, skip_head=[(60, 150)], skip_prev=[(90, 180), (1380, 1440)]))
+        self.assertIsNotNone(find_recap(plain, prev2, skip_head=[(60, 150)], skip_prev=[(90, 180)]))
+        # a single short shared moment (a title card) is not a recap
+        card = rand(p(10 * 60))
+        card[p(5):p(9)] = prev[p(700):p(704)]
+        self.assertIsNone(find_recap(card, prev))

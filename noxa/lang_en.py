@@ -58,6 +58,9 @@ EN = {
     "Code PIN incorrect": "Incorrect PIN code",
     "Ce compte ne fait pas partie du foyer": "This account is not part of the household",
     "Profil introuvable": "Profile not found",
+    "Les profils de famille se créent depuis un compte personnel qui ne fait pas partie du foyer":
+        "Family profiles are created from a personal account outside the household",
+    "{} profils au plus par famille": "{} profiles at most per family",
     "Ce profil n'a pas de code PIN : il doit en définir un, ou être ouvert avec son mot de passe":
         "This profile has no PIN code: it must set one, or be opened with its password",
     "Un profil géré (sans mot de passe) ne peut pas être administrateur":
@@ -386,8 +389,8 @@ EN = {
     "Une image par chapitre, affichée dans la sélection de chapitre du lecteur et sur la fiche. Seuls les fichiers qui ont au moins deux chapitres sont concernés.":
         "One image per chapter, shown in the player's chapter selection and on the title page. Only files with at least two chapters are concerned.",
     "Détecter les intros et génériques": "Detect intros and credits",
-    "Pour les épisodes sans chapitres nommés : compare l'empreinte audio des épisodes d'une même saison pour trouver l'opening (bouton « Passer l'intro ») et le générique de fin (carte « Épisode suivant »). Il faut au moins deux épisodes dans la saison.":
-        "For episodes without named chapters: compares the audio fingerprint of the episodes of a season to find the opening (“Skip intro” button) and the end credits (“Next episode” card). At least two episodes are needed in the season.",
+    "Pour les épisodes sans chapitres nommés : compare l'empreinte audio des épisodes d'une même saison pour trouver l'opening (bouton « Passer l'intro »), le générique de fin (carte « Épisode suivant ») et le résumé des épisodes précédents (bouton « Passer le récap »). Il faut au moins deux épisodes dans la saison.":
+        "For episodes without named chapters: compares the audio fingerprint of the episodes of a season to find the opening (“Skip intro” button), the end credits (“Next episode” card) and the recap of the previous episodes (“Skip recap” button). At least two episodes are needed in the season.",
     "Préparer les sous-titres et les aperçus": "Prepare subtitles and previews",
     "Met en file les fichiers dont les sous-titres intégrés ou les vignettes de la barre de lecture ne sont pas encore prêts. La préparation s'effectue en dehors des lectures.":
         "Queues the files whose embedded subtitles or seek bar thumbnails are not ready yet. Preparation runs outside of playback.",
@@ -408,6 +411,7 @@ EN = {
     "derniers jours": "last days",
     "Chercher l'intro dans les premières": "Look for the intro in the first",
     "Détecter aussi le générique de fin": "Also detect the end credits",
+    "Détecter aussi les résumés « précédemment » (lit une fois chaque épisode en entier)": "Also detect “previously on” recaps (reads each episode in full once)",
     "Chercher le générique dans les dernières": "Look for the credits in the last",
     "Durée minimale d'une intro / d'un générique": "Minimum length of an intro / credits",
     "Durée maximale": "Maximum length",

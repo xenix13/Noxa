@@ -49,6 +49,36 @@ def make_intro_season(root):
     return starts
 
 
+def make_recap_season(root):
+    """Two episodes with the same opening; the second starts with a 26 s recap: two clips of the first one's story."""
+    tmp = os.path.join(root, "_tmp")
+    season = os.path.join(root, "Avec Recap", "Season 01")
+    os.makedirs(tmp, exist_ok=True)
+    os.makedirs(season, exist_ok=True)
+    song = os.path.join(tmp, "song.wav")
+    ff("-f", "lavfi", "-i", "aevalsrc='0.3*sin(2*PI*t*(330+110*floor(mod(t*2,6))))+0.3*sin(2*PI*t*(495+55*floor(mod(t*3,5))))'"
+       ":d=85:s=44100", song)
+    parts = {}
+    for name, sec, a, b, c in (("pre1", 30, 0.7, 1, 1.3), ("post1", 240, 0.37, 2.1, 0.9), ("pre2", 25, 0.9, 2, 0.4),
+                               ("post2", 60, 1.7, 3.3, 2.6)):
+        parts[name] = os.path.join(tmp, f"r{name}.wav")
+        # story: noise on top of the tones, so it never repeats itself (like dialogue, unlike a song)
+        ff("-f", "lavfi", "-i", f"aevalsrc='0.3*sin(2*PI*t*(220+180*sin(t*{a}+{b})))':d={sec}:s=44100",
+           "-f", "lavfi", "-i", f"anoisesrc=d={sec}:c=pink:a=0.2:seed={int(a * 100)}:r=44100",
+           "-filter_complex", "[0][1]amix=inputs=2:normalize=0", parts[name])
+    clips = []
+    for k, (start, length) in enumerate(((20, 14), (75, 12))):  # from the story of episode 1
+        clips.append(os.path.join(tmp, f"rclip{k}.wav"))
+        ff("-ss", str(start), "-t", str(length), "-i", parts["post1"], clips[-1])
+    for n, inputs in ((1, [parts["pre1"], song, parts["post1"]]), (2, clips + [parts["pre2"], song, parts["post2"]])):
+        audio = os.path.join(tmp, f"rep{n}.wav")
+        ff(*sum((["-i", i] for i in inputs), []), "-filter_complex",
+           "".join(f"[{k}]" for k in range(len(inputs))) + f"concat=n={len(inputs)}:v=0:a=1", audio)
+        ff("-f", "lavfi", "-i", "color=c=0x223344:s=160x90:r=10", "-i", audio, "-shortest", "-map", "0:v", "-map", "1:a",
+           "-c:v", "libx264", "-preset", "ultrafast", "-g", "50", "-pix_fmt", "yuv420p", "-c:a", "aac",
+           os.path.join(season, f"Avec.Recap.S01E{n:02d}.mkv"))
+
+
 class FeaturesTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -181,6 +211,26 @@ class FeaturesTest(unittest.TestCase):
             self.run_task("intros")
             st, d = self.admin.call("GET", f"/api/items/{eps[0]['id']}")
             self.assertEqual((d["markers"]["intro"]["start"], d["markers"]["intro"]["source"]), (1000, "manual"))
+        finally:
+            self.admin.call("DELETE", f"/api/admin/libraries/{lib['id']}")
+
+    def test_recap_detection(self):
+        root = os.path.join(self.work, "recap")
+        make_recap_season(root)
+        st, lib = self.admin.call("POST", "/api/admin/libraries", {"name": "Tests recap", "kind": "show", "paths": [root]})
+        self.assertEqual(st, 200, lib)
+        wait_scan(self.admin)
+        try:
+            last = self.run_task("intros", libraries=[lib["id"]], credits=False, pause_playback=False, recaps=True)
+            self.assertEqual(last["status"], "ok", last)
+            eps = self.ctx.db.all("SELECT id, idx FROM items WHERE library_id=? AND type='episode' ORDER BY idx", (int(lib["id"]),))
+            first = self.admin.call("GET", f"/api/items/{eps[0]['id']}")[1]["markers"]
+            second = self.admin.call("GET", f"/api/items/{eps[1]['id']}")[1]["markers"]
+            self.assertNotIn("recap", first)  # no episode before it
+            self.assertEqual(second["recap"]["source"], "audio", second)
+            self.assertAlmostEqual(second["recap"]["start"] / 1000, 0, delta=3)
+            self.assertAlmostEqual(second["recap"]["end"] / 1000, 26, delta=3)
+            self.assertAlmostEqual(second["intro"]["start"] / 1000, 51, delta=4)  # the opening is not the recap
         finally:
             self.admin.call("DELETE", f"/api/admin/libraries/{lib['id']}")
 
