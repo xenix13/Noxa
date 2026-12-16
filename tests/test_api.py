@@ -2379,10 +2379,10 @@ class UnitTests(unittest.TestCase):
         self.assertFalse(update.newer("3.6.1", "3.6.1"))
         # Correctifs channel: a new commit with the same version number is an update
         with mock.patch.object(update, "SOURCE", src):
-            self.assertEqual(update.set_channel("fix"), {"branch": "fix"})
+            self.assertEqual(update.set_channel("fixes"), {"branch": "fixes"})
         commit = os.path.join(work, "COMMIT")
         a, b = "a" * 40, "b" * 40
-        fix = {"latest": "4.5.3", "branch": "fix", "commit": b}
+        fix = {"latest": "4.5.3", "branch": "fixes", "commit": b}
         with mock.patch.object(update, "COMMIT_FILE", commit):
             self.assertFalse(update.available(fix, "4.5.3"))  # installed commit unknown (.deb): version only
             with open(commit, "w") as f:

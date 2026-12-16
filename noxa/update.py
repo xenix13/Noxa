@@ -45,8 +45,8 @@ def read_source():
     return m.group(1), m.group(2), branch
 
 
-# fix: the next fix version (from main, same database), so a fix can be tried before its release
-CHANNELS = {"main": "Stable", "fix": "Correctifs", "test": "Test"}
+# fixes: the next fix version (from main, same database), so a fix can be tried before its release
+CHANNELS = {"main": "Stable", "fixes": "Correctifs", "test": "Test"}
 # commit installed by install.sh (absent for a .deb or Docker installation)
 COMMIT_FILE = env("COMMIT_FILE", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "COMMIT"))
 

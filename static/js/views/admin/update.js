@@ -43,7 +43,7 @@ export async function updatePage(body) {
         const to = channel.value;
         const msg = to === 'main'
           ? tr('Le serveur suivra les versions stables. La version stable actuelle pourra être plus ancienne que celle installée : la réinstaller ramène le serveur sur le canal stable.')
-          : to === 'fix'
+          : to === 'fixes'
             ? tr('Le serveur recevra les correctifs avant leur publication, pour les essayer. Ils partent de la version stable : revenir sur Stable ensuite ne pose aucun problème.')
             : tr('Le serveur suivra les versions de test, publiées avant validation. Elles peuvent contenir des défauts.');
         if (!await confirmDialog(tr('Changer de canal ?'), msg, tr('Changer de canal'), false)) { channel.value = u.branch || 'main'; return; }

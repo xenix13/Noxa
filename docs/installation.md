@@ -98,7 +98,7 @@ apt pulls in ffmpeg, Python and the SMB tools. The package prepares the system e
 
 ## Docker
 
-The image `ghcr.io/xenix13/noxa` is published for **amd64 and arm64** with every release. Tags: `latest` (latest stable release), `4.0.0` (a fixed version), `fix` (the next fix release, before it ships) and `test` (rebuilt from the test branch).
+The image `ghcr.io/xenix13/noxa` is published for **amd64 and arm64** with every release. Tags: `latest` (latest stable release), `4.0.0` (a fixed version), `fixes` (the next fix release, before it ships) and `test` (rebuilt from the test branch).
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/xenix13/Noxa/main/docker-compose.yml
@@ -273,7 +273,7 @@ With nginx, add `proxy_read_timeout 120s;` and `proxy_buffering off;` (needed fo
 **Update channel**, on the same page:
 
 - *Stable* (the `main` branch): released versions.
-- *Correctifs* (the `fix` branch): the next fix release, to try a fix before it ships. It starts from the stable release and keeps the same database, so switching back to *Stable* is always safe. A new change on this branch is offered as an update even when the version number stays the same.
+- *Correctifs* (the `fixes` branch): the next fix release, to try a fix before it ships. It starts from the stable release and keeps the same database, so switching back to *Stable* is always safe. A new change on this branch is offered as an update even when the version number stays the same.
 - *Test* (the `test` branch): new features being validated, before they reach *Stable*. Switching back to *Stable* and updating returns the server to the latest stable version.
 
 To install the test channel directly:

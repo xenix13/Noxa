@@ -77,11 +77,11 @@ jobs:
           fi
 
   # After the tests, on main: Docker image (ghcr.io/<owner>/noxa:latest) and, at each new
-  # version, a GitHub release with the .deb package. On test and fix (the Correctifs channel: next fix
-  # release, tried before it ships): image ghcr.io/<owner>/noxa:test or :fix, without a release.
+  # version, a GitHub release with the .deb package. On test and fixes (the Correctifs channel: next fix
+  # release, tried before it ships): image ghcr.io/<owner>/noxa:test or :fixes, without a release.
   release:
     needs: api
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test' || github.ref == 'refs/heads/fix')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test' || github.ref == 'refs/heads/fixes')
     runs-on: ubuntu-latest
     permissions:
       contents: write
