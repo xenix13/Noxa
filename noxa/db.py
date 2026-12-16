@@ -783,6 +783,28 @@ MIGRATIONS = [
     );
     CREATE INDEX api_keys_user ON api_keys(user_id);
     """,
+    # 33 (5.0): families of their own: an account outside the household creates profiles (children) that only
+    # it sees in "Who's watching?". family = uid of that account (stable across linked servers)
+    """
+    ALTER TABLE users ADD COLUMN family TEXT;
+    CREATE INDEX users_family ON users(family);
+    DROP TRIGGER users_fed_upd;
+    CREATE TRIGGER users_fed_upd AFTER UPDATE OF username, display_name, password_hash, is_admin, all_libraries,
+        disabled, avatar_color, pin_hash, managed, home, max_age, allow_unrated, avatar_ver, kids, totp_enabled,
+        totp_secret, totp_recovery, language, max_streams, remote_kbps, daily_minutes, bedtime, family, rev ON users
+        WHEN NEW.fseq IS OLD.fseq BEGIN
+        UPDATE fed_clock SET n=n+1;
+        UPDATE users SET fseq=(SELECT n FROM fed_clock),
+            rev=CASE WHEN NEW.rev IS OLD.rev THEN CAST((julianday('now')-2440587.5)*86400000 AS INTEGER) ELSE NEW.rev END
+            WHERE id=NEW.id;
+    END;
+    """,
+    # 34 (5.0): import the accounts of a linked server? NULL = not decided yet (the admin is asked), 1 = yes, 0 = no.
+    # Links made before keep importing.
+    """
+    ALTER TABLE peers ADD COLUMN import_users INTEGER;
+    UPDATE peers SET import_users=1;
+    """,
 ]
 
 

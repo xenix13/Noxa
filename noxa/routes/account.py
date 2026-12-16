@@ -132,7 +132,29 @@ def register(app, ctx, x):
                 "managed": bool(u.get("managed")), "has_pin": bool(u.get("pin_hash")),
                 "max_age": u.get("max_age"), "home": bool(u.get("home", 1)), "kids": bool(u.get("kids")),
                 "avatar": avatar_url(u), "two_factor": bool(u.get("totp_enabled")),
-                "language": i18n.valid(u.get("language")) or i18n.default_language(db)}
+                "language": i18n.valid(u.get("language")) or i18n.default_language(db),
+                "family": bool(family_key(u)), "can_family": can_family(u)}
+
+    # ------------------------------------------------------------ families of their own (5.0)
+    # The household (home=1) is the administrator's. An account outside it can create profiles (children) of its own:
+    # they form its family, shown only to it and its profiles in "Who's watching?".
+    MAX_FAMILY = 10
+
+    def can_family(u):
+        return bool(u.get("uid")) and not u.get("home", 1) and not u.get("managed") and not u.get("is_admin") \
+            and not u.get("family") and u.get("password_hash") != "!"
+
+    def family_key(u):
+        """uid of the account whose family u is part of (its own when it has profiles), else None."""
+        if u.get("family"):
+            return u["family"]
+        if u.get("uid") and not u.get("home", 1) and db.one("SELECT 1 FROM users WHERE family=? AND disabled=0", (u["uid"],)):
+            return u["uid"]
+        return None
+
+    def family_rows(key):
+        return db.all("SELECT * FROM users WHERE (uid=? OR family=?) AND disabled=0 "
+                      "ORDER BY managed, display_name COLLATE NOCASE", (key, key))
 
     @app.route("GET", "/api/me")
     def me(req):
@@ -147,6 +169,9 @@ def register(app, ctx, x):
                              "opensubtitles": ctx.opensubs.configured(),
                              "whisper": bool(req.user["is_admin"] and ctx.whisper.backend())},
                 "update": ctx.update_latest if req.user["is_admin"] else None,
+                # linked servers that joined this one: import their accounts? (banner for the administrators)
+                "fed_pending": [{"id": p["id"], "name": p["name"]} for p in db.all(
+                    "SELECT id, name FROM peers WHERE import_users IS NULL ORDER BY id")] if req.user["is_admin"] else [],
                 "notifications": x.unread_notifications(req.user)}
 
     @app.route("PUT", "/api/me/prefs")
@@ -356,9 +381,13 @@ def register(app, ctx, x):
 
     @app.route("GET", "/api/profiles")
     def profiles(req):
-        if not req.user.get("home"):
-            return []
-        rows = db.all("SELECT * FROM users WHERE home=1 AND disabled=0 ORDER BY managed, display_name COLLATE NOCASE")
+        if req.user.get("home"):
+            rows = db.all("SELECT * FROM users WHERE home=1 AND disabled=0 ORDER BY managed, display_name COLLATE NOCASE")
+        else:
+            key = family_key(req.user)
+            if not key:
+                return []
+            rows = family_rows(key)
         out = []
         for u in rows:
             v = user_view(u)
@@ -388,9 +417,13 @@ def register(app, ctx, x):
     @app.route("POST", r"/api/profiles/(?P<uid>\d{1,10})/switch")
     def profile_switch(req):
         uid = int(req.params["uid"])
-        if not req.user.get("home"):
-            raise HTTPError(403, "Ce compte ne fait pas partie du foyer")
-        target = db.one("SELECT * FROM users WHERE id=? AND home=1 AND disabled=0", (uid,))
+        if req.user.get("home"):
+            target = db.one("SELECT * FROM users WHERE id=? AND home=1 AND disabled=0", (uid,))
+        else:
+            key = family_key(req.user)
+            if not key:
+                raise HTTPError(403, "Ce compte ne fait pas partie du foyer")
+            target = next((u for u in family_rows(key) if u["id"] == uid), None)
         if not target:
             raise HTTPError(404, "Profil introuvable")
         if uid != req.user["id"]:
@@ -504,4 +537,93 @@ def register(app, ctx, x):
         db.run("UPDATE users SET pin_hash=? WHERE id=?", (hash_pin(b.get("pin")), req.user["id"]))
         return {"ok": True, "has_pin": bool(b.get("pin"))}
 
-    x.__dict__.update(user_view=user_view, hash_pin=hash_pin)
+    # ------------------------------------------------------------ my family: profiles of my own
+    AGES = (None, 0, 7, 10, 12, 13, 14, 16, 17, 18)
+
+    def family_owner(req):
+        u = req.user
+        if not (can_family(u) or (not u.get("family") and family_key(u))):
+            raise HTTPError(403, "Les profils de famille se créent depuis un compte personnel qui ne fait pas partie du foyer")
+        return u
+
+    def my_member(req):
+        me = family_owner(req)
+        t = db.one("SELECT * FROM users WHERE id=? AND family=?", (int(req.params["uid"]), me["uid"]))
+        if not t:
+            raise HTTPError(404, "Profil introuvable")
+        return me, t
+
+    def family_fields(b):
+        fields = {}
+        if "display_name" in b:
+            name = str(b["display_name"] or "").strip()
+            if not 1 <= len(name) <= 50:
+                raise HTTPError(400, "Nom affiché : 1 à 50 caractères")
+            fields["display_name"] = name
+        if "avatar_color" in b:
+            if not (isinstance(b["avatar_color"], str) and HEX.match(b["avatar_color"])):
+                raise HTTPError(400, "Couleur invalide")
+            fields["avatar_color"] = b["avatar_color"]
+        if "max_age" in b:
+            if b["max_age"] not in AGES:
+                raise HTTPError(400, "Restriction d'âge invalide")
+            fields["max_age"] = b["max_age"]
+        if "kids" in b:
+            fields["kids"] = 1 if b["kids"] else 0
+        if "pin" in b:
+            fields["pin_hash"] = hash_pin(b["pin"])
+        return fields
+
+    def copy_access(owner, uid):
+        """A family profile sees at most what its parent account sees."""
+        db.run("UPDATE users SET all_libraries=? WHERE id=?", (owner["all_libraries"], uid))
+        db.run("DELETE FROM user_libraries WHERE user_id=?", (uid,))
+        db.run("INSERT INTO user_libraries(user_id, section_id) SELECT ?, section_id FROM user_libraries WHERE user_id=?",
+               (uid, owner["id"]))
+
+    @app.route("GET", "/api/me/family")
+    def me_family(req):
+        me = family_owner(req)
+        return [user_view(u) for u in db.all("SELECT * FROM users WHERE family=? ORDER BY display_name COLLATE NOCASE",
+                                              (me["uid"],))]
+
+    @app.route("POST", "/api/me/family")
+    def me_family_add(req):
+        me, b = family_owner(req), req.json()
+        if db.scalar("SELECT COUNT(*) FROM users WHERE family=?", (me["uid"],)) >= MAX_FAMILY:
+            raise HTTPError(400, f"{MAX_FAMILY} profils au plus par famille")
+        b.setdefault("display_name", "")
+        fields = family_fields(b)
+        base = re.sub(r"[^\w.-]", "", normalize_username(fields["display_name"]).replace(" ", "-"))[:12] or "profil"
+        prefix = me["username"][:16]
+        username = next(n for n in (f"{prefix}.{base}" + (f"{k}" if k else "") for k in range(0, 1000))
+                        if not db.one("SELECT 1 FROM users WHERE username=?", (n,)))
+        with db.tx():
+            uid = db.run("INSERT INTO users(username, display_name, password_hash, managed, home, family, language, created_at) "
+                         "VALUES(?,?,?,?,?,?,?,?)", (username, fields.pop("display_name"), "!", 1, 0, me["uid"],
+                                                     me.get("language"), int(time.time()))).lastrowid
+            if fields:
+                db.run(f"UPDATE users SET {','.join(f'{k}=?' for k in fields)} WHERE id=?", [*fields.values(), uid])
+            copy_access(me, uid)
+        log.warning("Profil de famille %s créé par %s", username, me["username"])
+        return user_view(db.one("SELECT * FROM users WHERE id=?", (uid,)))
+
+    @app.route("PUT", r"/api/me/family/(?P<uid>\d{1,10})")
+    def me_family_edit(req):
+        me, t = my_member(req)
+        fields = family_fields(req.json())
+        if fields:
+            db.run(f"UPDATE users SET {','.join(f'{k}=?' for k in fields)} WHERE id=?", [*fields.values(), t["id"]])
+        return user_view(db.one("SELECT * FROM users WHERE id=?", (t["id"],)))
+
+    @app.route("DELETE", r"/api/me/family/(?P<uid>\d{1,10})")
+    def me_family_delete(req):
+        me, t = my_member(req)
+        x.remove_avatar(t["id"])
+        for s in db.all("SELECT id FROM streams WHERE user_id=?", (t["id"],)):
+            x.stop_stream(s["id"])
+        db.run("DELETE FROM users WHERE id=?", (t["id"],))
+        log.warning("Profil de famille %s supprimé par %s", t["username"], me["username"])
+        return {"ok": True}
+
+    x.__dict__.update(user_view=user_view, hash_pin=hash_pin, copy_family_access=copy_access)

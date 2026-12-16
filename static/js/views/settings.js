@@ -9,6 +9,7 @@ import { ART, BACKGROUNDS, CATEGORIES, DEFAULT_BG, artDataUrl, artSvg } from '..
 import { device, deviceName, modestDevice, setDevice } from '../device.js';
 import { shortcutsPanel } from '../keys.js';
 import { renderThemeStore, themePreview } from './themes.js';
+import { familyPanel } from './family.js';
 import { disablePush, enablePush, openPushSettings, pushCheckNow, pushState } from '../push.js';
 import { nativeApp } from '../install.js';
 
@@ -464,7 +465,7 @@ function accountPage(id, body, rerender) {
 
     const pin = h('input', { type: 'password', inputmode: 'numeric', maxlength: 8, autocomplete: 'off', placeholder: tr('4 à 8 chiffres') });
     const pinPass = h('input', { type: 'password', autocomplete: 'current-password' });
-    const pinPanel = me.user.home ? h('section.panel', h('h2', tr('Code PIN du profil')),
+    const pinPanel = me.user.home || me.user.family ? h('section.panel', h('h2', tr('Code PIN du profil')),
       h('p.muted.small', me.user.has_pin
         ? tr('Profil protégé : le code est demandé pour y accéder depuis « Changer de profil ».')
         : tr('Sans code, l’accès à ce profil depuis « Changer de profil » demande le mot de passe du compte.')),
@@ -517,7 +518,7 @@ function accountPage(id, body, rerender) {
           rerender();
         } catch (e) { toast(e.message, 'bad'); }
       } }, tr('Revenir aux réglages par défaut')));
-    clear(body, profile, languagePanel, pinPanel, security, me.user.managed ? null : twoFactorPanel(rerender), resetPanel);
+    clear(body, profile, languagePanel, pinPanel, familyPanel(me, rerender), security, me.user.managed ? null : twoFactorPanel(rerender), resetPanel);
     return;
   }
 

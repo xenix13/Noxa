@@ -6,7 +6,7 @@ import { avatar, clear, confirmDialog, field, h, icon, modal, select, toast, tog
 import { since } from './util.js';
 
 // ------------------------------------------------------------------ users
-const AGE_LIMITS = [['', tr('Aucune restriction')], ['7', tr('Jeunes enfants (7 ans max.)')], ['10', tr('Enfant (10 ans max.)')],
+export const AGE_LIMITS = [['', tr('Aucune restriction')], ['7', tr('Jeunes enfants (7 ans max.)')], ['10', tr('Enfant (10 ans max.)')],
   ['12', tr('12 ans max.')], ['16', tr('16 ans max.')]];
 
 async function userForm(user, libraries, defaultLang = 'fr', others = []) {
@@ -157,6 +157,7 @@ export async function usersTab(body, ctx) {
           u.is_admin ? h('span.tag.accent', tr('Admin')) : null,
           u.disabled ? h('span.tag', tr('Désactivé')) : null,
           u.managed ? h('span.tag', tr('Profil géré')) : null,
+          u.family_of ? h('span.tag', tr('Famille de {name}', { name: u.family_of })) : null,
           u.max_age != null ? h('span.tag', tr('≤ {max_age} ans', { max_age: u.max_age })) : null,
           u.kids ? h('span.tag', tr('Interface enfant')) : null,
           u.has_pin ? h('span.tag', 'PIN') : null,

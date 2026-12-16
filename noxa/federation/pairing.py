@@ -63,9 +63,10 @@ class PairingMixin:
                                   else free_username(self.ctx.db, u["username"], remote)})
         return {"server": str(r.get("name") or "Noxa")[:40], "conflicts": conflicts, "remote": list(remote)}
 
-    def join(self, text, address=None, accounts=None):
+    def join(self, text, address=None, accounts=None, import_users=True):
         """This server joins the one that created the invitation. accounts: {username: {"merge": bool, "rename": name}}
-        for the usernames present on both sides; without a choice they stay separate (ours is renamed)."""
+        for the usernames present on both sides; without a choice they stay separate (ours is renamed).
+        import_users: also create here the accounts of the server joined."""
         address = valid_address(address)
         db = self.ctx.db
         preview = self.join_preview(text)
@@ -105,9 +106,11 @@ class PairingMixin:
             raise HTTPError(502, "Réponse inattendue du serveur lié")
         with db.tx():
             pid = self._save_peer(r["uid"], r.get("name"), data["a"], data["f"], r["secret"], r.get("version"))
+            db.run("UPDATE peers SET import_users=? WHERE id=?", (1 if import_users else 0, pid))
         self._has_peers = True
         peer = self.peer(pid)
-        self.avatar_todo.setdefault(pid, []).extend(self.apply_users(peer, r.get("users") or [], [], mode="adopt"))
+        if import_users:
+            self.avatar_todo.setdefault(pid, []).extend(self.apply_users(peer, r.get("users") or [], [], mode="adopt"))
         log.warning("Serveur lié ajouté : %s (%s)", peer["name"], peer["address"])
         self.spawn_tunnels(pid)
         self.wake.set()
@@ -161,9 +164,8 @@ class PairingMixin:
             db.run("DELETE FROM fed_invites WHERE token_hash=?", (row["token_hash"],))
             pid = self._save_peer(uid, b.get("name"), address, fp, secret, b.get("version"))
         self._has_peers = True
+        # its accounts wait for the admin's answer (banner); kept as they were if it was already linked
         peer = self.peer(pid)
-        users = b.get("users") if isinstance(b.get("users"), list) else []
-        self.avatar_todo.setdefault(pid, []).extend(self.apply_users(peer, users, [], mode="keep"))
         log.warning("Serveur lié ajouté : %s (%s)", peer["name"], address or "par tunnel")
         self.wake.set()
         return {"uid": self.uid(), "name": self.name(), "version": __version__, "secret": secret,

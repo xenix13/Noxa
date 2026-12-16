@@ -84,6 +84,8 @@ A full check runs once a day (*Settings → Maintenance → Scheduled tasks*); i
 
 For each account you choose which libraries it can see, whether it is an administrator, its language and its limits.
 
+**Families of their own.** The **Who's watching?** screen shows the household (accounts marked *Member of the household*). An account outside it, say a sister with her own child, creates profiles of its own in *Settings → Profile and security → My family*: name, age limit, kids interface, optional PIN (10 at most). Only that account and its profiles see them in **Who's watching?**; the administrator's household does not. They see at most the libraries of the account, follow it when an administrator changes them, and are deleted with it. Administrators still find them in *Settings → Users*, marked with the family they belong to.
+
 <div align="center">
 <img src="images/profiles.jpg" alt="Who's watching?" width="49%">
 <img src="images/settings-users.jpg" alt="Users settings" width="49%">

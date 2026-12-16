@@ -155,7 +155,7 @@ def _public(row, *extra):
 API_KEY_PREFIX = "nxk_"
 # what an API key cannot do: the account's security (password, two-factor, PIN, keys, devices, profiles) stays
 # in the hands of a person signed in
-API_KEY_DENIED = re.compile(r"^/api/(me/(password|2fa|pin|apikeys|sessions)|link/[^/]+/(approve|deny)|logout"
+API_KEY_DENIED = re.compile(r"^/api/(me/(password|2fa|pin|apikeys|sessions|family)|link/[^/]+/(approve|deny)|logout"
                             r"|profiles/\d+/switch|admin/users)")  # admin/users: passwords, PINs and 2FA of every account
 
 

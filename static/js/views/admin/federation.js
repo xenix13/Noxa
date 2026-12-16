@@ -38,6 +38,7 @@ async function joinDialog() {
   const invite = h('textarea', { rows: 4, placeholder: 'NEXIS1-…' });
   const address = h('input', { placeholder: tr('facultatif, ex. 192.168.1.30:8421') });
   const accounts = h('div');
+  const importUsers = toggle(tr('Créer ici les comptes de l’autre serveur'), true);
   const err = h('p.form-error');
   let choices = null; // usernames present on both sides, once the invitation is checked
   invite.addEventListener('input', () => { choices = null; clear(accounts); });
@@ -45,7 +46,7 @@ async function joinDialog() {
     field(tr('Invitation créée sur l’autre serveur'), invite),
     field(tr('Adresse de ce serveur, vue depuis l’autre'), address,
       tr('Laissez vide si l’autre ne peut pas joindre ce serveur (box sans port ouvert) : ce serveur lui ouvrira lui-même un tunnel chiffré.')),
-    accounts, err);
+    importUsers, accounts, err);
   const showChoices = (preview) => {
     choices = preview.conflicts.map((c) => {
       const rename = h('input', { value: c.suggested, maxlength: 32, 'aria-label': tr('Nouvel identifiant ici') });
@@ -73,7 +74,8 @@ async function joinDialog() {
         }
         const picked = {};
         for (const x of choices) picked[x.c.username] = x.same.value === 'merge' ? { merge: true } : { rename: x.rename.value.trim() };
-        return await post('/api/admin/federation/join', { invite: invite.value.trim(), address: address.value.trim(), accounts: picked });
+        return await post('/api/admin/federation/join', { invite: invite.value.trim(), address: address.value.trim(), accounts: picked,
+          import_users: importUsers.querySelector('input').checked });
       } catch (e) { err.textContent = e.message; return false; }
     } },
   ]);
@@ -124,6 +126,12 @@ export async function federationPage(body, ctx) {
           tr(' · vu {when}', { when: since(p.last_seen) })),
         p.online && p.shares && p.shares.length ? h('div.muted.small', tr('Prête : {list}', {
           list: p.shares.map((k) => (k === 'tmdb' ? tr('sa clé TMDB') : tr('son Seerr (demandes)'))).join(', ') })) : null,
+        h('div.muted.small', p.import_users === null ? tr('Ses comptes : en attente de votre réponse')
+          : p.import_users ? tr('Ses comptes : créés sur ce serveur') : tr('Ses comptes : non importés'), ' ',
+        h('button.btn.small', { type: 'button', onclick: async () => {
+          try { render(await put(`/api/admin/federation/peers/${p.id}/import`, { import: !p.import_users })); await refreshMe(); }
+          catch (e) { toast(e.message, 'bad'); }
+        } }, p.import_users ? tr('Ne plus importer') : tr('Importer'))),
         p.error && !p.online ? h('div.form-error.small', p.error) : null,
         p.libraries.length ? h('div.peer-libs', p.libraries.map((l) => {
           const options = [['', tr('Nouvelle bibliothèque')], ...v.local_libraries.filter((t) => t.kind === l.kind)

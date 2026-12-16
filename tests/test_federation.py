@@ -108,6 +108,13 @@ class FederationTest(unittest.TestCase):
         assert st == 200, cls.joined
         cls.peer_on_a = cls.a.db.scalar("SELECT id FROM peers")
         cls.peer_on_b = cls.b.db.scalar("SELECT id FROM peers")
+        # A was joined: its administrator is asked before B's accounts are created there
+        cls.sync()
+        st, v = cls.admin_a.call("GET", "/api/admin/federation")
+        assert v["peers"][0]["import_users"] is None, v["peers"][0]
+        assert not cls.a.db.scalar("SELECT 1 FROM users WHERE username LIKE 'papa-%'")
+        st, v = cls.admin_a.call("PUT", f"/api/admin/federation/peers/{cls.peer_on_a}/import", {"import": True})
+        assert st == 200 and v["peers"][0]["import_users"] is True, v
         cls.sync()
 
     @classmethod
@@ -792,6 +799,20 @@ class FederationTest(unittest.TestCase):
         self.admin_a.call("POST", "/api/me/prefs/reset")
         self.sync()
 
+    def test_98_import_declined_then_accepted(self):
+        """Accounts of a linked server are not created while its import is declined; a later yes takes them all."""
+        st, v = self.admin_a.call("PUT", f"/api/admin/federation/peers/{self.peer_on_a}/import", {"import": False})
+        self.assertIs(v["peers"][0]["import_users"], False)
+        st, r = self.admin_b.call("POST", "/api/admin/users", {"username": "zoe", "password": "motdepasseZ"})
+        self.assertEqual(st, 200, r)
+        self.sync()
+        self.assertIsNone(self.a.db.scalar("SELECT 1 FROM users WHERE username='zoe'"))
+        self.assertTrue(self.b.db.scalar("SELECT 1 FROM users WHERE username='alex'"))  # B still takes A's
+        st, v = self.admin_a.call("PUT", f"/api/admin/federation/peers/{self.peer_on_a}/import", {"import": True})
+        self.assertIs(v["peers"][0]["import_users"], True)
+        self.sync()
+        self.login(self.base_a, "zoe", "motdepasseZ")
+
     def test_99_unlink(self):
         st, r = self.admin_b.call("DELETE", f"/api/admin/federation/peers/{self.peer_on_b}")
         self.assertEqual(st, 200, r)
@@ -821,6 +842,7 @@ class FederationTest(unittest.TestCase):
         self.assertEqual(st, 200, r)
         type(self).peer_on_a = self.a.db.scalar("SELECT id FROM peers")
         type(self).peer_on_b = self.b.db.scalar("SELECT id FROM peers")
+        self.admin_a.call("PUT", f"/api/admin/federation/peers/{self.peer_on_a}/import", {"import": True})
         self.sync()
 
     def test_99b_relink_after_one_sided_unlink(self):

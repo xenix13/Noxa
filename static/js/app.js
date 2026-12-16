@@ -1,4 +1,4 @@
-import { get, post, setUnauthorizedHandler } from './api.js';
+import { get, post, put, setUnauthorizedHandler } from './api.js';
 import { arrange, avatar, cancelImages, clear, episodeCode, errorBox, h, icon, img, spinner, toast } from './ui.js';
 import { renderLogin, renderSetup } from './views/auth.js';
 import { renderProfiles } from './views/profiles.js';
@@ -360,7 +360,7 @@ function shell(active) {
   const menu = h('div.user-menu', { hidden: true },
     h('div.user-menu-head', avatar(me.user, 36), h('div', h('strong', me.user.display_name),
       h('div.muted', `@${me.user.username}`))),
-    me.user.home ? h('a', { href: '#/profiles' }, tr('Changer de profil')) : null,
+    me.user.home || me.user.family ? h('a', { href: '#/profiles' }, tr('Changer de profil')) : null,
     h('a', { href: '#/playlists' }, tr('Mes playlists')),
     h('a', { href: '#/together' }, tr('Regarder ensemble')),
     h('a', { href: '#/remote' }, tr('Télécommande')),
@@ -396,7 +396,7 @@ function shell(active) {
   paintTogetherSlot(header.querySelector('.together-slot'));
   const main = h('main.content');
   const banner = me.warning ? h('div.banner-error', me.warning) : null;
-  clear(root, header, banner, main);
+  clear(root, header, banner, ...(me.fed_pending || []).map(fedImportBanner), main);
   // transparent bar above the home picture, opaque as soon as the page scrolls
   const onScroll = () => header.classList.toggle('scrolled', window.scrollY > 24);
   onScroll();
@@ -407,6 +407,24 @@ function shell(active) {
 }
 
 // "Watch together" shortcut in the top bar, kept up to date by the live list
+
+// A server joined this one: create its accounts here? Asked once, to the administrators.
+function fedImportBanner(p) {
+  const answer = async (yes) => {
+    box.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    try {
+      await put(`/api/admin/federation/peers/${p.id}/import`, { import: yes });
+      box.remove();
+      state.me.fed_pending = (state.me.fed_pending || []).filter((x) => x.id !== p.id);
+      toast(yes ? tr('Les comptes de « {name} » arrivent sur ce serveur', { name: p.name }) : tr('Comptes de « {name} » non importés', { name: p.name }), 'ok');
+    } catch (e) { toast(e.message, 'bad'); box.querySelectorAll('button').forEach((b) => { b.disabled = false; }); }
+  };
+  const box = h('div.banner-info',
+    h('span.grow', tr('Le serveur « {name} » est maintenant lié à celui-ci. Créer ici ses comptes, pour que ses utilisateurs se connectent aussi sur ce serveur ?', { name: p.name })),
+    h('button.btn.small', { type: 'button', onclick: () => answer(false) }, tr('Ne pas importer')),
+    h('button.btn.small.primary', { type: 'button', onclick: () => answer(true) }, tr('Importer les comptes')));
+  return box;
+}
 function paintTogetherSlot(slot, list = currentGroups()) {
   if (!slot) return;
   const mine = list.find((g) => g.member);

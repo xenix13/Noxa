@@ -225,6 +225,9 @@ input[type="range"] { accent-color: var(--accent); }
 .user-menu-head { display: flex; gap: 10px; align-items: center; padding: 10px 12px 12px; border-bottom: 1px solid var(--line);
   margin-bottom: 6px; }
 .banner-error { background: color-mix(in srgb, var(--danger) 20%, var(--bg)); padding: 10px var(--gutter); font-size: 14px; }
+.banner-info { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px var(--gutter); font-size: 14px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg)); }
+.banner-info .grow { flex: 1 1 260px; }
 .content { padding: 8px var(--gutter) 80px; }
 .page-head { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin: 16px 0 24px; }
 .page-head h1 { font: 800 34px var(--display); letter-spacing: -0.02em; }
@@ -1544,7 +1547,7 @@ html.has-audio body { padding-bottom: 96px; }
   :root[data-style="sidebar"] .topbar-right > .user-wrap:last-child { margin-left: auto; }
   :root[data-style="sidebar"] .topbar .user-menu { top: auto; bottom: calc(100% + 8px); right: auto; left: 0; transform-origin: bottom left; }
   :root[data-style="sidebar"] .topbar-right > .user-wrap:last-child .user-menu { left: auto; right: 0; transform-origin: bottom right; }
-  :root[data-style="sidebar"] .topbar ~ .content, :root[data-style="sidebar"] .topbar ~ .banner-error { margin-left: var(--side-w); }
+  :root[data-style="sidebar"] .topbar ~ .content, :root[data-style="sidebar"] .topbar ~ .banner-error, :root[data-style="sidebar"] .topbar ~ .banner-info { margin-left: var(--side-w); }
   :root[data-style="sidebar"] .content { padding-top: 20px; }
   :root[data-style="sidebar"] .hero, :root[data-style="sidebar"] .detail { margin-top: -20px; }
   :root[data-style="sidebar"] .detail { padding-top: 48px; }
@@ -1876,3 +1879,8 @@ html.has-audio .bulk-bar { bottom: 108px; }
 .more-list.sheet .more-item { padding: 11px 14px; font-size: 16px; }
 .more-backdrop { position: fixed; inset: 0; z-index: 309; background: rgba(0, 0, 0, 0.45); }
 @keyframes sheet-in { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Settings -> Profile -> My family */
+.family-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 12px; }
+.family-row { display: flex; align-items: center; gap: 12px; }
+.family-row .grow { min-width: 0; }

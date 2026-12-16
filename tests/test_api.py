@@ -1913,6 +1913,53 @@ class SeanceTest(unittest.TestCase):
             seerr.httpd.shutdown()
 
     # ------------------------------------------------- profiles and parental control
+    def test_family_of_its_own(self):
+        """An account outside the household creates profiles of its own: only its family sees them in "Who's
+        watching?", they see at most its libraries, and they go with it."""
+        st, sis = self.admin.call("POST", "/api/admin/users", {"username": "sarah", "password": "motdepasse7",
+                                                                "home": False, "all_libraries": False,
+                                                                "libraries": [self.libs["Films"]]})
+        self.assertEqual(st, 200, sis)
+        c = Client(self.base)
+        c.call("POST", "/api/login", {"username": "sarah", "password": "motdepasse7"})
+        me = c.call("GET", "/api/me")[1]["user"]
+        self.assertTrue(me["can_family"])
+        self.assertFalse(me["family"])
+        self.assertEqual(c.call("GET", "/api/profiles")[1], [])
+        # household members (lea) and the administrator do not create families: the household is theirs
+        self.assertEqual(self.lea.call("POST", "/api/me/family", {"display_name": "X"})[0], 403)
+        st, kid = c.call("POST", "/api/me/family", {"display_name": "Noé", "max_age": 7, "kids": True, "pin": "4321"})
+        self.assertEqual(st, 200, kid)
+        self.assertTrue(kid["managed"] and kid["has_pin"] and kid["kids"] and kid["family"])
+        self.assertEqual(kid["max_age"], 7)
+        self.assertEqual(c.call("POST", "/api/me/family", {"display_name": ""})[0], 400)
+        names = {p["display_name"] for p in c.call("GET", "/api/profiles")[1]}
+        self.assertEqual(names, {"sarah", "Noé"})
+        # not in the household's "Who's watching?"
+        self.assertNotIn("Noé", {p["display_name"] for p in self.lea.call("GET", "/api/profiles")[1]})
+        self.assertEqual(self.lea.call("POST", f"/api/profiles/{kid['id']}/switch", {"pin": "4321"})[0], 404)
+        # the child sees the libraries of its parent account, no more
+        uid = c.call("GET", "/api/me")[1]["user"]["id"]
+        self.assertEqual(c.call("POST", f"/api/profiles/{kid['id']}/switch", {"pin": "0000"})[0], 400)
+        self.assertEqual(c.call("POST", f"/api/profiles/{kid['id']}/switch", {"pin": "4321"})[0], 200)
+        libs = {l["id"] for l in c.call("GET", "/api/me")[1]["libraries"]}
+        self.assertEqual(libs, {self.libs["Films"]})
+        self.assertEqual(c.call("GET", "/api/me/family")[0], 403)  # a child does not manage the family
+        self.assertEqual({p["display_name"] for p in c.call("GET", "/api/profiles")[1]}, {"sarah", "Noé"})
+        self.assertEqual(c.call("POST", f"/api/profiles/{uid}/switch", {"password": "motdepasse7"})[0], 200)
+        # the administrator widens the account: the family follows
+        self.admin.call("PUT", f"/api/admin/users/{uid}", {"libraries": [self.libs["Films"], self.libs["Animes"]]})
+        row = [u for u in self.admin.call("GET", "/api/admin/users")[1] if u["id"] == kid["id"]][0]
+        self.assertEqual(set(row["libraries"]), {self.libs["Films"], self.libs["Animes"]})
+        self.assertEqual(row["family_of"], "sarah")
+        # edit, then deletion with the account
+        st, k2 = c.call("PUT", f"/api/me/family/{kid['id']}", {"display_name": "Noé B", "pin": ""})
+        self.assertEqual((st, k2["display_name"], k2["has_pin"]), (200, "Noé B", False))
+        self.assertEqual(self.lea.call("PUT", f"/api/me/family/{kid['id']}", {"display_name": "Z"})[0], 403)
+        st, r = self.admin.call("DELETE", f"/api/admin/users/{uid}")
+        self.assertEqual((st, r["deleted"]), (200, 2))
+        self.assertFalse([u for u in self.admin.call("GET", "/api/admin/users")[1] if u["id"] == kid["id"]])
+
     def test_profiles_pin_and_parental_control(self):
         st, kid = self.admin.call("POST", "/api/admin/users", {
             "username": "tom", "display_name": "Tom", "managed": True, "pin": "1234", "max_age": 10,

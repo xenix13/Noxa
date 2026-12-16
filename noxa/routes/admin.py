@@ -38,7 +38,8 @@ def register(app, ctx, x):
                  screen_used=(ctx.account_limits.used_today(u["id"]) // 60) if u["daily_minutes"] else None,
                  libraries=[r["section_id"] for r in db.all(
                      "SELECT section_id FROM user_libraries WHERE user_id=?", (u["id"],))],
-                 last_seen=db.scalar("SELECT MAX(last_seen) FROM sessions WHERE user_id=?", (u["id"],)))
+                 last_seen=db.scalar("SELECT MAX(last_seen) FROM sessions WHERE user_id=?", (u["id"],)),
+                 family_of=db.scalar("SELECT display_name FROM users WHERE uid=?", (u["family"],)) if u.get("family") else None)
         return v
 
     @app.route("GET", "/api/admin/users", auth="admin")
@@ -107,6 +108,11 @@ def register(app, ctx, x):
                        "WHERE merge_into=?", (uid, int(sid)))
         if not creating and (fields.get("disabled") or "password_hash" in fields):
             db.run("DELETE FROM sessions WHERE user_id=?", (uid,))
+        if not creating and ("libraries" in b or "all_libraries" in fields):
+            # the profiles of its own family see at most what the account sees
+            owner = db.one("SELECT * FROM users WHERE id=?", (uid,))
+            for r in db.all("SELECT id FROM users WHERE family=?", (owner["uid"],)) if owner["uid"] else []:
+                x.copy_family_access(owner, r["id"])
 
     @app.route("POST", r"/api/admin/users/(?P<uid>\d{1,10})/prefs", auth="admin")
     def admin_copy_prefs(req):
@@ -175,16 +181,19 @@ def register(app, ctx, x):
         uid = int(req.params["uid"])
         if uid == req.user["id"]:
             raise HTTPError(400, "Impossible de supprimer son propre compte")
-        u = db.one("SELECT is_admin FROM users WHERE id=?", (uid,))
+        u = db.one("SELECT is_admin, uid FROM users WHERE id=?", (uid,))
         if not u:
             raise HTTPError(404, "Utilisateur introuvable")
         if u["is_admin"] and not other_admins(uid):
             raise HTTPError(400, "Il doit rester au moins un administrateur actif")
-        x.remove_avatar(uid)
-        for s in db.all("SELECT id FROM streams WHERE user_id=?", (uid,)):
-            stop_stream(s["id"])
-        db.run("DELETE FROM users WHERE id=?", (uid,))
-        return {"ok": True}
+        # the profiles of its own family go with the account
+        ids = [uid] + [r["id"] for r in db.all("SELECT id FROM users WHERE family=?", (u["uid"],))] if u["uid"] else [uid]
+        for i in ids:
+            x.remove_avatar(i)
+            for s in db.all("SELECT id FROM streams WHERE user_id=?", (i,)):
+                stop_stream(s["id"])
+            db.run("DELETE FROM users WHERE id=?", (i,))
+        return {"ok": True, "deleted": len(ids)}
 
     # ----------------------------------------------------- admin libraries
     def library_view(l):

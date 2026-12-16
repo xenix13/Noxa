@@ -185,9 +185,23 @@ def register(app, ctx, x):
     @app.route("POST", "/api/admin/federation/join", auth="admin")
     def admin_federation_join(req):
         b = req.json()
-        peer = fed.join(b.get("invite"), b.get("address"), b.get("accounts") if isinstance(b.get("accounts"), dict) else None)
+        peer = fed.join(b.get("invite"), b.get("address"), b.get("accounts") if isinstance(b.get("accounts"), dict) else None,
+                        import_users=b.get("import_users") is not False)
         db.release()
         fed.sync(peer["id"])
+        return fed.view()
+
+    @app.route("PUT", r"/api/admin/federation/peers/(?P<pid>\d{1,6})/import", auth="admin")
+    def admin_federation_import(req):
+        """Answer to "import the accounts of this linked server?" (asked when it joined this one)."""
+        pid = int(req.params["pid"])
+        peer = checked(fed.peer, pid)
+        yes = bool(req.json().get("import"))
+        if yes and peer["import_users"] != 1:
+            db.run("UPDATE peers SET import_users=2 WHERE id=?", (pid,))
+        elif not yes:
+            db.run("UPDATE peers SET import_users=0 WHERE id=?", (pid,))
+        fed.wake.set()  # taken at the next exchange, without making the administrator wait
         return fed.view()
 
     @app.route("PUT", r"/api/admin/federation/peers/(?P<pid>\d{1,6})", auth="admin")

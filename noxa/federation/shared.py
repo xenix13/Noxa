@@ -184,6 +184,7 @@ class SharedMixin:
             peers.append({
                 "id": p["id"], "name": p["name"], "address": p["address"], "fingerprint": p["fingerprint"],
                 "created_at": p["created_at"], "last_seen": p["last_seen"], "version": p["version"],
+                "import_users": p["import_users"] == 1 or p["import_users"] == 2 if p["import_users"] is not None else None,
                 "error": i18n.tr(p["error"]) if p["error"] else None, "online": st.get("online"),
                 "latency": st.get("latency"), "via": st.get("via"), "load": st.get("load"),
                 "shares": [k for k in ("tmdb", "seerr") if st.get(k)],

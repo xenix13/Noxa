@@ -11,7 +11,7 @@ from ..auth import USERNAME, find_user
 from ..catalog import CARD_SQL
 from ..names import fold
 from ..web import HTTPError
-from .common import BEDTIME, CATALOG_PAGE, FedError, HEX32, ITEM_LOCAL, LIMIT_FIELDS, PROGRESS_PAGE, USER_FIELDS, free_username, log
+from .common import BEDTIME, CATALOG_PAGE, FedError, HEX32, ITEM_LOCAL, NEWER_FIELDS, PROGRESS_PAGE, USER_FIELDS, free_username, log
 
 
 class SyncMixin:
@@ -210,9 +210,14 @@ class SyncMixin:
         return {"users": users, "gone": gone, "until": until}
 
     def pull_users(self, peer):
+        """import_users: 1 = import, 2 = first import accepted by the admin (our accounts keep their data, as when
+        it joined), NULL / 0 = not decided / declined: nothing taken, the cursor stays so a later yes takes everything."""
+        if peer["import_users"] not in (1, 2):
+            return
         data = self.call_ok(peer, "GET", f"/fed/users?since={int(peer['users_cursor'])}")
-        todo = self.apply_users(peer, data.get("users") or [], data.get("gone") or [])
-        self.ctx.db.run("UPDATE peers SET users_cursor=? WHERE id=?", (int(data["until"]), peer["id"]))
+        todo = self.apply_users(peer, data.get("users") or [], data.get("gone") or [],
+                                mode="keep" if peer["import_users"] == 2 else "lww")
+        self.ctx.db.run("UPDATE peers SET users_cursor=?, import_users=1 WHERE id=?", (int(data["until"]), peer["id"]))
         for lid, uid, ver in todo:
             self.fetch_avatar(peer, lid, uid, ver)
 
@@ -271,9 +276,11 @@ class SyncMixin:
                     fields["language"] = i18n.valid(fields["language"]) or None
                     if fields["max_age"] is not None and not isinstance(fields["max_age"], int):
                         fields["max_age"] = None
-                    for f in LIMIT_FIELDS:
+                    for f in NEWER_FIELDS:
                         if f not in u:
-                            fields.pop(f)  # server of an older version: our limits stay
+                            fields.pop(f)  # server of an older version: our values stay
+                        elif f == "family":
+                            fields[f] = u[f] if isinstance(u[f], str) and HEX32.match(u[f]) else None
                         elif f == "bedtime":
                             fields[f] = u[f] if isinstance(u[f], str) and BEDTIME.match(u[f]) else None
                         elif not isinstance(u[f], int) or isinstance(u[f], bool) or u[f] <= 0:

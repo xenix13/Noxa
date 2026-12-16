@@ -17,6 +17,8 @@ Two (or more) Noxa servers that belong to you, say your home and a holiday house
 
 Before joining, Noxa lists the usernames that exist on both servers and asks, for each one, whether they are **different people** (the joining server's account is renamed, e.g. `lea-home2`, and both accounts then exist everywhere) or **the same person** (the accounts merge, keeping the password, 2FA and profile of the inviting server; each server keeps its own history and lists for that account).
 
+**Importing accounts is a choice on each side.** The *Join a server* dialog has a **Create the other server's accounts here** switch (on by default). On the inviting server, a banner asks its administrators whether to **import the accounts** of the server that just joined; until they answer, those accounts are not created there. The answer can be changed at any time on the server's card in *Linked servers* (**Import** / **Stop importing**): importing later brings every account at once. Accounts that were not imported cannot sign in on that server, but libraries are still shared.
+
 ## What is shared
 
 | | Shared? |
@@ -57,7 +59,7 @@ Seeking or changing tracks keeps the same copy. If the chosen server stops answe
 
 ## Accounts
 
-- An account created on either server appears on the other within a minute. A deletion is final.
+- An account created on either server appears on the other within a minute, if that server imports the other's accounts (see [Pairing](#pairing-two-servers)). A deletion is final.
 - A username created on both servers before they sync is never merged silently: one of them is renamed (`nina-2`) on both servers and it is reported in *Linked servers*.
 - Pairing again later recognizes the accounts the two servers already share.
 - Linked servers can only **read** titles on behalf of an account, never administer.
