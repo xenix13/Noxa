@@ -505,13 +505,16 @@ def register(app, ctx, x):
         r = require_item(req.user, m.group(1))
         w = max(40, min(1920, round(req.int_arg("w", 300) / 20) * 20))
         h = max(40, min(1920, round(req.int_arg("h", 450) / 20) * 20))
-        path = ctx.images.get(r, m.group(2), w, h)
+        info = {}
+        path = ctx.images.get(r, m.group(2), w, h, info)
         if not path:
             # kept 10 min by the browser: it does not ask again on every page
             return Response(json.dumps({"error": i18n.tr("Pas d'image")}), 404, "application/json; charset=utf-8",
                             {"Cache-Control": "private, max-age=600"})
         with open(path, "rb") as f:
-            return Response(f.read(), 200, "image/jpeg", {"Cache-Control": "private, max-age=604800, immutable"})
+            # a frame standing in for a poster TMDB did not give just now: asked for again in 10 min, not in a week
+            cache = "private, max-age=600" if info.get("stand_in") else "private, max-age=604800, immutable"
+            return Response(f.read(), 200, "image/jpeg", {"Cache-Control": cache})
 
     # ------------------------------------------------------------ people (actors, directors)
     PEOPLE_MATCH = ("(EXISTS (SELECT 1 FROM json_each(json_extract(i.people, '$.cast')) c "

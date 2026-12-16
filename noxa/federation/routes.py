@@ -69,11 +69,13 @@ def register(app, ctx, x):
         if not r:
             raise HTTPError(404, "Introuvable")
         w, h = req.int_arg("w", 300, 40, 1920), req.int_arg("h", 450, 40, 1920)
-        path = ctx.images.get(r, req.params["kind"], w, h)
+        info = {}
+        path = ctx.images.get(r, req.params["kind"], w, h, info)
         if not path:
             raise HTTPError(404, "Pas d'image")
         with open(path, "rb") as f:
-            return Response(f.read(), 200, "image/jpeg")
+            # a frame standing in for a poster: the other server shows it without keeping it
+            return Response(f.read(), 200, "image/jpeg", {"X-Noxa-Stand-In": "1"} if info.get("stand_in") else None)
 
     @app.route("POST", "/fed/tmdb", auth="peer")
     def fed_tmdb(req):

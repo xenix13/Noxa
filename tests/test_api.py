@@ -1619,6 +1619,28 @@ class SeanceTest(unittest.TestCase):
         c.call("POST", "/api/stop", {"stream": r["stream"]})
         c.call("POST", "/api/me/prefs/reset")
 
+    def test_frame_standing_in_for_a_poster_is_not_kept(self):
+        """TMDB slow or unreachable when a poster is first asked for: a frame of the movie stands in, but the browser
+        must not keep it a week (regression: some movies showed a frame of the video instead of their poster)."""
+        db, images = self.ctx.db, self.ctx.images
+        m = self.movie("Brume")
+        old = db.one("SELECT poster, img_version FROM items WHERE id=?", (int(m["id"]),))
+        db.run("UPDATE items SET poster='tmdb:/injoignable.jpg', img_version=img_version+1 WHERE id=?", (int(m["id"]),))
+        path = f"/library/metadata/{m['id']}/thumb/{old['img_version'] + 1}"
+        saved = images._download
+        images._download = lambda *a: (_ for _ in ()).throw(OSError("TMDB injoignable"))
+        try:
+            st, body, hdrs = self.lea.call("GET", f"/api/img?p={path}&w=200&h=300", raw=True)
+            self.assertEqual(st, 200)
+            self.assertEqual(body[:2], b"\xff\xd8")  # the frame
+            self.assertEqual(hdrs.get("Cache-Control"), "private, max-age=600")
+        finally:
+            images._download = saved
+            db.run("UPDATE items SET poster=?, img_version=? WHERE id=?", (old["poster"], old["img_version"], int(m["id"])))
+        # a movie with no poster at all: its frame is its picture, kept as usual
+        self.assertEqual(images.resolve({**dict(db.one("SELECT * FROM items WHERE id=?", (int(m["id"]),))), "poster": None},
+                                        "thumb")[3], False)
+
     def test_missing_images_are_not_retried(self):
         """Picture not found: not looked for again at each display, 404 kept by the browser;
         TMDB unreachable: no more tries for a while (regression: very slow home page on return)."""
