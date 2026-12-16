@@ -677,8 +677,8 @@ def register(app, ctx, x):
             update.forget()  # "Check for updates" button: the result kept for 30 min is not trusted
         try:
             out.update(update.check_latest())
-            out["available"] = update.newer(out["latest"], VERSION)
-            ctx.note_latest(out["latest"])
+            out["available"] = update.available(out, VERSION)
+            ctx.note_latest(out)
         except update.UpdateError as e:
             out["check_error"] = i18n.tr(str(e))
         if IN_DOCKER:

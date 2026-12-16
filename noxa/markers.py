@@ -70,13 +70,23 @@ def _pick_recap(chapters, duration):
                  and RECAP_LEN[0] <= _len(c) <= RECAP_LEN[1]), None)
 
 
-def from_chapters(chapters, duration):
-    """-> {'intro': {start, end, source}, 'recap': {...}, 'credits': {...}} in milliseconds ('intro' = the OP to skip)."""
+def from_chapters(chapters, duration, movie=False):
+    """-> {'intro': {start, end, source}, 'recap': {...}, 'credits': {...}} in milliseconds ('intro' = the OP to skip).
+
+    A movie has no opening song to skip: only chapters explicitly named so count ("Opening credits", "End
+    credits"), never an "Intro" chapter (the first scene) nor a chapter guessed from its length."""
     out = {}
     if not chapters or not duration:
         return out
     ms = lambda s: int(round(s * 1000))
     chapters = sorted(chapters, key=lambda c: c["start"])
+    if movie:
+        op = next((c for c in chapters if c["start"] < duration * 0.2 and OPENING.match(c.get("title") or "")), None)
+        ed = _pick_credits(chapters, duration)
+        for kind, c in (("intro", op), ("credits", ed)):
+            if c:
+                out[kind] = {"start": ms(c["start"]), "end": ms(c["end"]), "source": "chapters"}
+        return out
     rc = _pick_recap(chapters, duration)
     if rc:
         out["recap"] = {"start": ms(rc["start"]), "end": ms(rc["end"]), "source": "chapters"}

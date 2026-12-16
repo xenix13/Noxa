@@ -92,13 +92,13 @@ class Ctx:
             log.error("ffmpeg/ffprobe introuvables : installe-les (apt install ffmpeg)")
         self.db.release()
 
-    def note_latest(self, latest):
-        self.update_latest = latest if latest and update.newer(latest, __version__) else None
+    def note_latest(self, info):
+        self.update_latest = info["latest"] if update.available(info, __version__) else None
 
     def check_update(self):
         """Background check (every 6 h): the indicator in the top bar."""
         try:
-            self.note_latest(update.check_latest()["latest"])
+            self.note_latest(update.check_latest())
         except update.UpdateError as e:
             log.debug("Vérification de mise à jour : %s", e)
 
@@ -215,7 +215,7 @@ def build_app(ctx):
                 log.info("Administration depuis %s par %s : %s %s", req.fed_peer["name"], req.user["username"],
                          req.method, req.path)
         else:
-            req.user = load_user(db, req)
+            req.user = load_user(db, req, ctx.cookie_secure)
             if not req.user and bearer(req) and auth not in (None, "setup"):
                 # a Noxa token in a header that is no longer valid (device signed out, key deleted): sign in again
                 raise HTTPError(401, "Connexion requise")

@@ -9,7 +9,7 @@ import tempfile
 import time
 
 from .. import __version__ as VERSION, i18n, media, twofa, update
-from ..auth import (USERNAME, USERNAME_RULE, SESSION_DAYS, check_credentials, clear_session, create_session, hash_password,
+from ..auth import (USERNAME, USERNAME_RULE, check_credentials, clear_session, create_session, hash_password,
                     normalize_username, validate_password, verify_password)
 from ..catalog import HEX, validate_prefs
 from ..web import HTTPError, Response
@@ -394,7 +394,7 @@ def register(app, ctx, x):
             v["current"] = u["id"] == req.user["id"]
             # without a PIN, a full account (with a password) or an administrator asks for its password
             v["needs"] = "pin" if u["pin_hash"] else ("none" if u["managed"] and not u["is_admin"] else "password")
-            v["needs_code"] = bool(u["totp_enabled"])
+            v["needs_code"] = False  # two-factor authentication guards the sign-in page, not the switch between profiles
             out.append(v)
         return out
 
@@ -442,15 +442,12 @@ def register(app, ctx, x):
             if not ok:
                 ctx.throttle.fail(key, "ip:" + req.client_ip)
                 raise HTTPError(400, "Code PIN incorrect" if target["pin_hash"] else "Mot de passe incorrect")
-            if target["totp_enabled"] and not twofa.verify_second_factor(db, target, b.get("code")):
-                ctx.throttle.fail(key, "ip:" + req.client_ip)
-                raise HTTPError(400, "Code de double authentification incorrect")
             ctx.throttle.reset(key)
             # the device keeps its name and how it was connected (code) in Settings -> Devices
             old = db.one("SELECT name, via, expires_at FROM sessions WHERE token_hash=?", (req.session_hash,)) or {}
             clear_session(db, req, ctx.cookie_secure)
             req.set_cookies.clear()
-            days = max(1, round(((old.get("expires_at") or 0) - time.time()) / 86400)) if old.get("via") else SESSION_DAYS
+            days = max(1, round(((old.get("expires_at") or 0) - time.time()) / 86400)) if old.get("via") else None
             token = create_session(db, req, uid, ctx.cookie_secure, name=old.get("name"), via=old.get("via"), days=days)
             if req.header_auth:  # an app that sends its token in a header: its old token is gone, here is the new one
                 return {"ok": True, "user": user_view(target), "token": token}

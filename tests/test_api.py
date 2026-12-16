@@ -174,6 +174,25 @@ class SeanceTest(unittest.TestCase):
             out += eps
         return show, d, out
 
+    def test_sessions_last_while_used(self):
+        db = self.ctx.db
+        tv, web = Client(self.base), Client(self.base)
+        tv.call("POST", "/api/login", {"username": "lea", "password": "motdepasse2"},
+                headers={"User-Agent": "NoxaApp/4.5.3 (Android TV)"})
+        web.call("POST", "/api/login", {"username": "lea", "password": "motdepasse2"}, headers={"User-Agent": "Firefox"})
+        rows = {r["user_agent"]: r for r in db.all("SELECT * FROM sessions WHERE user_agent IN ('Firefox', ?)",
+                                                    ("NoxaApp/4.5.3 (Android TV)",))}
+        days = lambda r: round((r["expires_at"] - time.time()) / 86400)
+        self.assertEqual(days(rows["NoxaApp/4.5.3 (Android TV)"]), 365)  # the apps: a year without use
+        self.assertEqual(days(rows["Firefox"]), 30)
+        # in use: the expiry moves back, and the cookie with it
+        h = rows["Firefox"]["token_hash"]
+        db.run("UPDATE sessions SET last_seen=last_seen-400, expires_at=? WHERE token_hash=?", (int(time.time()) + 86400, h))
+        st, body, hdrs = web.call("GET", "/api/me", raw=True)
+        self.assertEqual(st, 200)
+        self.assertIn("Max-Age=2592000", hdrs.get("Set-Cookie", ""))
+        self.assertEqual(days(db.one("SELECT expires_at FROM sessions WHERE token_hash=?", (h,))), 30)
+
     def test_admin_system_load(self):
         st, r = self.admin.call("GET", "/api/admin/system")
         self.assertEqual(st, 200, r)
@@ -2228,12 +2247,12 @@ class SeanceTest(unittest.TestCase):
 
     def test_update_indicator_admin_only(self):
         # top bar indicator: administrators only
-        self.ctx.note_latest("999.0")
+        self.ctx.note_latest({"latest": "999.0"})
         try:
             self.assertEqual(self.admin.call("GET", "/api/me")[1]["update"], "999.0")
             self.assertIsNone(self.lea.call("GET", "/api/me")[1]["update"])
         finally:
-            self.ctx.note_latest(None)
+            self.ctx.note_latest({})
         self.assertIsNone(self.ctx.update_latest)
 
     def test_avatar_image(self):
@@ -2309,13 +2328,14 @@ class SeanceTest(unittest.TestCase):
         self.assertEqual((st, ok["recovery_used"], ok["recovery_left"]), (200, True, 9))
         t = e.call("POST", "/api/login", {"username": "secu", "password": "motdepasse9"})[1]["ticket"]
         self.assertEqual(e.call("POST", "/api/login/2fa", {"ticket": t, "code": en["recovery_codes"][0]})[0], 401)
-        # switching profile to this account: the code is asked on top of the password
+        # switching profile to this account: its password (or PIN) is enough, the code only guards the sign-in page
         prof = [p for p in self.lea.call("GET", "/api/profiles")[1] if p["username"] == "secu"]
         if prof:
-            self.assertTrue(prof[0]["needs_code"])
+            self.assertFalse(prof[0]["needs_code"])
             lea2 = Client(self.base)
             lea2.call("POST", "/api/login", {"username": "lea", "password": "motdepasse2"})
-            self.assertEqual(lea2.call("POST", f"/api/profiles/{prof[0]['id']}/switch", {"password": "motdepasse9"})[0], 400)
+            self.assertEqual(lea2.call("POST", f"/api/profiles/{prof[0]['id']}/switch", {"password": "nope"})[0], 400)
+            self.assertEqual(lea2.call("POST", f"/api/profiles/{prof[0]['id']}/switch", {"password": "motdepasse9"})[0], 200)
         # managed profile: no two-factor authentication
         st, kid = self.admin.call("POST", "/api/admin/users", {"username": "geré", "display_name": "Géré", "managed": True})
         self.assertFalse(kid["two_factor"])
@@ -2494,6 +2514,21 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(update.progress(log_en)[:2], (80, "Redémarrage de Noxa"))
         self.assertTrue(update.newer("3.10.0", "3.9.2"))
         self.assertFalse(update.newer("3.6.1", "3.6.1"))
+        # Correctifs channel: a new commit with the same version number is an update
+        with mock.patch.object(update, "SOURCE", src):
+            self.assertEqual(update.set_channel("fixes"), {"branch": "fixes"})
+        commit = os.path.join(work, "COMMIT")
+        a, b = "a" * 40, "b" * 40
+        fix = {"latest": "4.5.3", "branch": "fixes", "commit": b}
+        with mock.patch.object(update, "COMMIT_FILE", commit):
+            self.assertFalse(update.available(fix, "4.5.3"))  # installed commit unknown (.deb): version only
+            with open(commit, "w") as f:
+                f.write(a + "\n")
+            self.assertTrue(update.available(fix, "4.5.3"))
+            self.assertFalse(update.available(dict(fix, commit=a), "4.5.3"))
+            self.assertFalse(update.available(dict(fix, branch="main"), "4.5.3"))  # stable: versions only
+            self.assertFalse(update.available(fix, "4.5.4"))  # never back to an older version by itself
+            self.assertTrue(update.available(dict(fix, latest="4.5.4", commit=a), "4.5.3"))
         shutil.rmtree(work, ignore_errors=True)
 
     def test_throttle_pauses_ffmpeg_ahead(self):

@@ -11,7 +11,16 @@ import time
 from .web import HTTPError
 
 COOKIE = "seance_session"
+# a session expires after this many days WITHOUT use (each use pushes the date back): a browser after a month,
+# the Noxa apps (TV, phone, computer) after a year, so a device in daily use never has to sign in again
 SESSION_DAYS = 30
+APP_SESSION_DAYS = 365
+APP_AGENTS = ("NoxaApp/", "NexisApp/", "Electron/")  # TV and phone apps; the desktop app is Electron
+
+
+def session_days(req):
+    ua = req.headers.get("User-Agent") or ""
+    return APP_SESSION_DAYS if any(a in ua for a in APP_AGENTS) else SESSION_DAYS
 SCRYPT = dict(n=2 ** 14, r=8, p=1)
 
 
@@ -80,10 +89,11 @@ def _token_hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
 
-def create_session(db, req, user_id, secure, name=None, via=None, days=SESSION_DAYS):
+def create_session(db, req, user_id, secure, name=None, via=None, days=None):
     """New session, sent as a cookie. -> the token (apps that do not keep cookies send it as a Bearer header)."""
     token = secrets.token_urlsafe(32)
     now = int(time.time())
+    days = days or session_days(req)
     db.run("INSERT INTO sessions(token_hash,user_id,created_at,expires_at,last_seen,user_agent,ip,name,via) "
            "VALUES(?,?,?,?,?,?,?,?,?)",
            (_token_hash(token), user_id, now, now + days * 86400, now,
@@ -115,7 +125,7 @@ def bearer(req):
     return token if TOKEN_RE.match(token) else ""
 
 
-def load_user(db, req):
+def load_user(db, req, secure=False):
     header = bearer(req)
     if header.startswith(API_KEY_PREFIX):
         user = _api_key_user(db, req, header)
@@ -127,10 +137,10 @@ def load_user(db, req):
         req.header_auth = True  # not sent by a browser on its own: no CSRF risk
         return user
     # a Noxa token that is not valid (any more): refused, the cookie is not looked at
-    return None if header else _session_user(db, req, req.cookies.get(COOKIE))
+    return None if header else _session_user(db, req, req.cookies.get(COOKIE), secure)
 
 
-def _session_user(db, req, token):
+def _session_user(db, req, token, secure=None):
     if not token or len(token) > 100:
         return None
     h = _token_hash(token)
@@ -140,7 +150,12 @@ def _session_user(db, req, token):
     if not row or row["disabled"]:
         return None
     if now - row["s_last_seen"] > 300:
-        db.run("UPDATE sessions SET last_seen=? WHERE token_hash=?", (now, h))
+        # in use: the expiry moves back (at most every 5 minutes), and so does the cookie's
+        days = session_days(req)
+        db.run("UPDATE sessions SET last_seen=?, expires_at=MAX(expires_at, ?) WHERE token_hash=?",
+               (now, now + days * 86400, h))
+        if secure is not None:  # (a token sent in a header has no cookie)
+            req.set_cookies.append(_cookie(token, days * 86400, secure))
     req.session_hash = h
     return _public(row, "s_last_seen")
 

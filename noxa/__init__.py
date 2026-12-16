@@ -1,7 +1,7 @@
 """Noxa: self-hosted media server."""
 import os
 
-__version__ = "4.5.2"
+__version__ = "4.5.3"
 
 
 def env(name, default=None):

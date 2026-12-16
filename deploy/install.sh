@@ -48,7 +48,8 @@ else
   fi
   SRC_DIR="$SRC_CACHE"
 fi
-echo "   version: $(git -C "$SRC_DIR" rev-parse --short HEAD 2>/dev/null || echo local)"
+COMMIT=$(git -C "$SRC_DIR" rev-parse HEAD 2>/dev/null || true)
+echo "   version: ${COMMIT:0:7}${COMMIT:-local}"
 
 echo "==> Copying the application to $APP_DIR"
 mkdir -p "$APP_DIR" "$DATA_DIR" "$CONF_DIR" /mnt/seance
@@ -57,6 +58,8 @@ cp -r "$SRC_DIR/noxa" "$APP_DIR/noxa"
 cp -r "$SRC_DIR/seance" "$APP_DIR/seance"  # former package name: still starts Noxa from older service files
 cp -r "$SRC_DIR/static" "$APP_DIR/static.new"
 cp -r "$SRC_DIR/deploy" "$APP_DIR/deploy"
+# installed commit: on the Correctifs and Test channels, a new commit is offered even with the same version number
+if [ -n "$COMMIT" ]; then echo "$COMMIT" > "$APP_DIR/COMMIT"; else rm -f "$APP_DIR/COMMIT"; fi
 rm -rf "$APP_DIR/static"
 mv "$APP_DIR/static.new" "$APP_DIR/static"
 find "$APP_DIR" -name __pycache__ -type d -prune -exec rm -rf {} +

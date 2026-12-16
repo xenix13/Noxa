@@ -347,16 +347,24 @@ export function repaintNav() {
 
 function shell(active) {
   const me = state.me;
+  // each page rebuilds the header: when the search page opens while typing in the box, the new box takes over
+  // the focus and what was typed meanwhile (otherwise the phone keyboard closes after each pause)
+  const typing = document.activeElement && document.activeElement.classList.contains('search-input') ? document.activeElement : null;
   const search = h('input.search-input', { type: 'search', placeholder: tr('Rechercher…'), 'aria-label': tr('Rechercher'),
-    value: active === 'search' ? (parseHash().query.get('q') || '') : '' });
+    value: typing && active === 'search' ? typing.value : active === 'search' ? (parseHash().query.get('q') || '') : '' });
   let t;
   search.addEventListener('input', () => {
     clearTimeout(t);
     t = setTimeout(() => {
       const q = search.value.trim();
-      if (q.length >= 2) location.hash = `#/search?q=${encodeURIComponent(q)}`;
+      const target = `#/search?q=${encodeURIComponent(q)}`;
+      if (q.length >= 2 && location.hash !== target) location.hash = target;
     }, 350);
   });
+  if (typing && active === 'search') {
+    const at = typing.selectionStart;
+    queueMicrotask(() => { search.focus({ preventScroll: true }); try { search.setSelectionRange(at, at); } catch { /* type=search */ } });
+  }
   const menu = h('div.user-menu', { hidden: true },
     h('div.user-menu-head', avatar(me.user, 36), h('div', h('strong', me.user.display_name),
       h('div.muted', `@${me.user.username}`))),

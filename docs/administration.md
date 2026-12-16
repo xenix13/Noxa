@@ -76,7 +76,7 @@ Everyone who signs in with a password can turn it on in *Settings → Profile an
 
 - **Setup:** password, QR code to scan (or key to type), then a first code to confirm. The account's other devices are signed out.
 - **Recovery codes:** 10 one-time codes shown once at setup (copy, download or print). They replace the phone if it is lost; new ones can be generated from the same page.
-- **Switching profile** to a protected account also asks for its code.
+- **Switching profile** to a protected account asks only for its PIN or password, not the code: the code guards the sign-in page. Give the account a PIN if other people use the same device.
 - **Lost phone:** an administrator resets it from the user's page (*Settings → Users → Edit → Reset*). The user signs in with their password and can turn it on again.
 - Codes follow TOTP (RFC 6238); a code already used is refused, and failed attempts are rate-limited like passwords. The *Overview* shows how many administrators use it.
 

@@ -723,6 +723,8 @@ def main():
     ap.add_argument("--cpus", default="4")
     ap.add_argument("--memory", default="8g")
     ap.add_argument("--seed", type=int, default=2026, help="picks the sample of movies (same seed = same files)")
+    ap.add_argument("--add-to", metavar="DIR", help="results folder of an earlier run (or 'latest'): the servers run "
+                    "now are added to it, e.g. --servers jellyfin --add-to latest to complete a run where one failed")
     ap.add_argument("--quick", action="store_true", help="short run (about 45 minutes per server) to check everything works")
     args = ap.parse_args()
     args.movies, args.work = os.path.abspath(args.movies), os.path.abspath(args.work)
@@ -741,7 +743,23 @@ def main():
     for d in [args.movies] + args.shows:
         if not os.path.isdir(d):
             sys.exit(f"{d} is not a folder")
-    outdir = os.path.join(bench.HERE, "results", "soak-" + datetime.datetime.now().strftime("%Y-%m-%d_%H%M"))
+    earlier = None
+    if args.add_to:
+        root = os.path.join(bench.HERE, "results")
+        outdir = args.add_to
+        if outdir == "latest":
+            runs = sorted(d for d in os.listdir(root) if d.startswith("soak-")) if os.path.isdir(root) else []
+            if not runs:
+                sys.exit("No earlier long benchmark in " + root)
+            outdir = os.path.join(root, runs[-1])
+        try:
+            with open(os.path.join(outdir, "results.json")) as f:
+                earlier = json.load(f)
+        except (OSError, ValueError) as e:
+            sys.exit(f"Cannot read the earlier results in {outdir}: {e}")
+        log(f"Adding to {outdir} (already there: {', '.join(earlier.get('results') or {}) or 'nothing'})")
+    else:
+        outdir = os.path.join(bench.HERE, "results", "soak-" + datetime.datetime.now().strftime("%Y-%m-%d_%H%M"))
     os.makedirs(outdir, exist_ok=True)
     names = [n.strip() for n in args.servers.split(",") if n.strip() in SERVERS]
     for img in [IMAGES[n] for n in names] + [bench.FFMPEG_IMAGE]:
@@ -759,6 +777,8 @@ def main():
     data = {"started": datetime.datetime.now().isoformat(timespec="minutes"), "machine": info_m,
             "settings": {k: v for k, v in vars(args).items() if k not in ("movies", "shows", "work")},
             "library": desc, "results": {}}
+    if earlier:  # same library and settings as the first run: its results stay, the servers run now replace theirs
+        data = dict(earlier, results=dict(earlier.get("results") or {}))
     lock = threading.Lock()
 
     def save(name, res):
