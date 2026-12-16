@@ -10,6 +10,8 @@ const ADMIN_DEFS = [
       keys: tr('statistiques activité heures visionnage débit données comptes titres populaires jamais regardés place disque') },
     { id: 'users', label: tr('Utilisateurs'), icon: 'group', lead: tr('Comptes, profils du foyer, contrôle parental et accès aux bibliothèques.'),
       keys: tr('compte profil enfant pin âge restriction administrateur désactiver mot de passe foyer langue language') },
+    { id: 'migrate', label: tr('Venir de Jellyfin ou Plex'), icon: 'install', lead: tr('Reprendre l’historique de chacun : titres vus, reprises en cours, favoris et notes.'),
+      keys: tr('jellyfin plex emby migration importer historique vus reprise favoris changer de serveur') },
     { id: 'update', label: tr('Mise à jour'), icon: 'upgrade', lead: tr('Version installée et mises à jour de Noxa.'),
       keys: tr('version mettre à jour github nouveautés changements réinstaller') },
     { id: 'backups', label: tr('Sauvegardes'), icon: 'backup', lead: tr('Sauvegarde automatique de la base et des clés, et restauration.'),
@@ -57,7 +59,7 @@ const A = Object.fromEntries(ADMIN_DEFS.flatMap((g) => g.items).map((it) => [it.
 export const ADMIN_GROUPS = [
   { title: tr('Serveur'), items: [
     settingsPage(A, ['dashboard', 'stats'], { lead: tr('Version, état du serveur, lectures en cours et statistiques.'), names: { dashboard: tr('État du serveur') } }),
-    settingsPage(A, ['users']),
+    settingsPage(A, ['users', 'migrate']),
     settingsPage(A, ['update', 'backups', 'tasks'], { label: tr('Maintenance'), lead: tr('Mises à jour de Noxa, sauvegardes et travaux planifiés.') }),
     settingsPage(A, ['federation']),
   ] },
@@ -83,6 +85,7 @@ const PAGES = { // page id -> [module in views/admin/, function]
   dashboard: ['dashboard', 'dashboardPage'],
   backups: ['backups', 'backupsPage'],
   users: ['users', 'usersTab'],
+  migrate: ['migrate', 'migratePage'],
   update: ['update', 'updatePage'],
   tasks: ['tasks', 'tasksTab'],
   libraries: ['libraries', 'librariesTab'],
