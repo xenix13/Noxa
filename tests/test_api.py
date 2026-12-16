@@ -2111,12 +2111,12 @@ class SeanceTest(unittest.TestCase):
 
     def test_update_indicator_admin_only(self):
         # top bar indicator: administrators only
-        self.ctx.note_latest("999.0")
+        self.ctx.note_latest({"latest": "999.0"})
         try:
             self.assertEqual(self.admin.call("GET", "/api/me")[1]["update"], "999.0")
             self.assertIsNone(self.lea.call("GET", "/api/me")[1]["update"])
         finally:
-            self.ctx.note_latest(None)
+            self.ctx.note_latest({})
         self.assertIsNone(self.ctx.update_latest)
 
     def test_avatar_image(self):
@@ -2377,6 +2377,21 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(update.progress(log_en)[:2], (80, "Redémarrage de Noxa"))
         self.assertTrue(update.newer("3.10.0", "3.9.2"))
         self.assertFalse(update.newer("3.6.1", "3.6.1"))
+        # Correctifs channel: a new commit with the same version number is an update
+        with mock.patch.object(update, "SOURCE", src):
+            self.assertEqual(update.set_channel("fix"), {"branch": "fix"})
+        commit = os.path.join(work, "COMMIT")
+        a, b = "a" * 40, "b" * 40
+        fix = {"latest": "4.5.3", "branch": "fix", "commit": b}
+        with mock.patch.object(update, "COMMIT_FILE", commit):
+            self.assertFalse(update.available(fix, "4.5.3"))  # installed commit unknown (.deb): version only
+            with open(commit, "w") as f:
+                f.write(a + "\n")
+            self.assertTrue(update.available(fix, "4.5.3"))
+            self.assertFalse(update.available(dict(fix, commit=a), "4.5.3"))
+            self.assertFalse(update.available(dict(fix, branch="main"), "4.5.3"))  # stable: versions only
+            self.assertFalse(update.available(fix, "4.5.4"))  # never back to an older version by itself
+            self.assertTrue(update.available(dict(fix, latest="4.5.4", commit=a), "4.5.3"))
         shutil.rmtree(work, ignore_errors=True)
 
     def test_throttle_pauses_ffmpeg_ahead(self):

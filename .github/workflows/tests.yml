@@ -77,11 +77,11 @@ jobs:
           fi
 
   # After the tests, on main: Docker image (ghcr.io/<owner>/noxa:latest) and, at each new
-  # version, a GitHub release with the .deb package. On test: image ghcr.io/<owner>/noxa:test
-  # (the one in the test branch's docker-compose.yml), without a release.
+  # version, a GitHub release with the .deb package. On test and fix (the Correctifs channel: next fix
+  # release, tried before it ships): image ghcr.io/<owner>/noxa:test or :fix, without a release.
   release:
     needs: api
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test' || github.ref == 'refs/heads/fix')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -124,7 +124,7 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
-          tags: ${{ github.ref == 'refs/heads/main' && format('{0}:latest,{0}:{1},{2}:latest,{2}:{1}', steps.v.outputs.image, steps.v.outputs.version, steps.v.outputs.old) || format('{0}:test,{1}:test', steps.v.outputs.image, steps.v.outputs.old) }}
+          tags: ${{ github.ref == 'refs/heads/main' && format('{0}:latest,{0}:{1},{2}:latest,{2}:{1}', steps.v.outputs.image, steps.v.outputs.version, steps.v.outputs.old) || format('{0}:{2},{1}:{2}', steps.v.outputs.image, steps.v.outputs.old, github.ref_name) }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
 
   # Android TV app: built on test (check) and on main, where it is attached to the release.

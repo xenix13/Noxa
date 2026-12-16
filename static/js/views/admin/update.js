@@ -38,17 +38,19 @@ export async function updatePage(body) {
   const paint = (u) => {
     const parts = [];
     if (u.channels && u.can_update) {
-      const channel = select(Object.entries(u.channels).map(([k, label]) => [k, `${label} (${k})`]), u.branch || 'main');
+      const channel = select(Object.entries(u.channels).map(([k, label]) => [k, `${tr(label)} (${k})`]), u.branch || 'main');
       channel.addEventListener('change', async () => {
         const to = channel.value;
         const msg = to === 'main'
           ? tr('Le serveur suivra les versions stables. La version stable actuelle pourra être plus ancienne que celle installée : la réinstaller ramène le serveur sur le canal stable.')
-          : tr('Le serveur suivra les versions de test, publiées avant validation. Elles peuvent contenir des défauts.');
+          : to === 'fix'
+            ? tr('Le serveur recevra les correctifs avant leur publication, pour les essayer. Ils partent de la version stable : revenir sur Stable ensuite ne pose aucun problème.')
+            : tr('Le serveur suivra les versions de test, publiées avant validation. Elles peuvent contenir des défauts.');
         if (!await confirmDialog(tr('Changer de canal ?'), msg, tr('Changer de canal'), false)) { channel.value = u.branch || 'main'; return; }
         try { await put('/api/admin/update/channel', { branch: to }); toast(tr('Canal enregistré'), 'ok'); load(true); }
         catch (e) { toast(e.message, 'bad'); channel.value = u.branch || 'main'; }
       });
-      parts.push(field(tr('Canal de mise à jour'), channel, tr('Stable : versions validées. Test : nouveautés en cours de validation.')));
+      parts.push(field(tr('Canal de mise à jour'), channel, tr('Stable : versions validées. Correctifs : prochaine version corrective, à essayer avant sa sortie. Test : nouveautés en cours de validation.')));
     }
     if (u.check_error) parts.push(h('div.status-box.bad', tr('Vérification impossible : {check_error}', { check_error: u.check_error })));
     else if (u.available) parts.push(h('div.status-box.ok', tr('Nouvelle version disponible : Noxa {latest}', { latest: u.latest })));
