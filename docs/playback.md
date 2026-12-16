@@ -121,6 +121,7 @@ Several people watch the same video at the same time, each on their own device, 
 
 - On a movie or episode, **Watch together** creates a group (name, and whether only the host controls playback). In the player, the same button lists the members and their status and copies the **invite link**. Running groups appear on the home screen and in the top bar.
 - **Plan ahead:** the ＋ button of the top bar opens a **lobby** where members gather; starting a title in that group starts it for everyone.
+- **Already in a group:** starting a movie or an episode anywhere asks whether to **watch alone** or **start it in the group**. A title started in the group begins once every member's video is loaded (up to 3 minutes).
 - Play, pause, seeking, chapters, "Skip intro" and **next episode** are synchronized; someone joining late arrives at the right moment.
 - Everyone keeps their own stream (quality, language, subtitles). Small drifts are corrected by slightly adjusting the speed, big ones by a seek. If someone's connection struggles, the group waits for them (12 s at most).
 - Resume points and history stay personal, and access rights (libraries, age rating) are checked for every member.
