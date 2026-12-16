@@ -45,7 +45,10 @@ def read_source():
     return m.group(1), m.group(2), branch
 
 
-CHANNELS = {"main": "Stable", "test": "Test"}
+# fixes: the next fix version (from main, same database), so a fix can be tried before its release
+CHANNELS = {"main": "Stable", "fixes": "Correctifs", "test": "Test"}
+# commit installed by install.sh (absent for a .deb or Docker installation)
+COMMIT_FILE = env("COMMIT_FILE", os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "COMMIT"))
 
 
 def set_channel(branch):
@@ -68,6 +71,28 @@ def _version_key(v):
 
 def newer(latest, current):
     return _version_key(latest) > _version_key(current)
+
+
+def installed_commit():
+    try:
+        with open(COMMIT_FILE) as f:
+            sha = f.read().strip()
+    except OSError:
+        return None
+    return sha if re.fullmatch(r"[0-9a-f]{40}", sha) else None
+
+
+def available(info, current):
+    """A newer version, or on the Correctifs/Test channels a new commit with the same version number
+    (a fix being tried keeps its number until its release)."""
+    latest = info.get("latest")
+    if not latest:
+        return False
+    if newer(latest, current):
+        return True
+    installed = installed_commit()
+    return (info.get("branch") != "main" and latest == current and bool(installed)
+            and bool(info.get("commit")) and info["commit"] != installed)
 
 
 _cache = {}
@@ -93,17 +118,18 @@ def check_latest(timeout=8):
         raise UpdateError(f"GitHub injoignable ({getattr(e, 'reason', e)})")
     if not m:
         raise UpdateError("Version introuvable sur GitHub")
-    changes = []
+    changes, commit = [], None
     try:  # titles of the latest changes; optional (GitHub API limit)
         api = f"https://api.github.com/repos/{owner}/{repo}/commits?sha={branch}&per_page=8"
         with urllib.request.urlopen(urllib.request.Request(api, headers=headers), timeout=timeout) as r:
             for c in json.loads(r.read(400_000)):
+                commit = commit or c.get("sha")
                 msg = (c.get("commit") or {}).get("message") or ""
                 changes.append({"title": msg.splitlines()[0][:200] if msg else "",
                                 "date": ((c.get("commit") or {}).get("committer") or {}).get("date")})
     except (OSError, ValueError):
         pass
-    out = {"latest": m.group(1), "changes": changes, "source": f"{owner}/{repo} ({branch})", "branch": branch}
+    out = {"latest": m.group(1), "changes": changes, "source": f"{owner}/{repo} ({branch})", "branch": branch, "commit": commit}
     _cache[key] = (time.time(), out)
     return out
 

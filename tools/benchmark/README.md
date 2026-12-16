@@ -65,6 +65,9 @@ only in the VM, in a file only root can read. `HOURS=24 bash noxa-bench-vm.sh so
 gives each server 24 hours instead of 48. On another machine, mount the library yourself and run
 `curl -fsSL .../run.sh | bash -s -- soak --movies /path/movies --shows /path/shows [/path/anime]` (30 GB free needed).
 `--quick` checks the whole chain in about 45 minutes per server.
+`--servers jellyfin` runs only some servers; add `--add-to latest` to put them in the latest run's results (one
+summary for all), e.g. to complete a run where one server failed:
+`bash noxa-bench-vm.sh soak //NAS/Movies //NAS/Shows //NAS/Anime --servers jellyfin --add-to latest`.
 
 Each server in turn, alone, limited to **4 CPUs and 8 GB** (`--cpus`, `--memory`), software conversion only, with
 the system cache emptied before it starts:

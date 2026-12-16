@@ -664,7 +664,7 @@ with sync_playwright() as pw:
     # --- update: indicator for administrators, progress, waiting for the restart, reload
     import json as _json
     from noxa import __version__ as cur_version
-    ctx.note_latest("999.0")
+    ctx.note_latest({"latest": "999.0"})
     bctx6 = browser.new_context(viewport={"width": 1440, "height": 900}, bypass_csp=True)
     bctx6.add_cookies(cookies(admin))
     page6 = bctx6.new_page()
@@ -719,7 +719,7 @@ with sync_playwright() as pw:
         pass  # Noxa "999.0" answers: the page reloads by itself
     page6.wait_for_selector(".topbar")
     check(page6.locator(".update-overlay").count() == 0, "rechargement automatique après la mise à jour")
-    ctx.note_latest(None)
+    ctx.note_latest({})
     # page reloaded while the proxy answers 502: waiting screen that reconnects by itself
     page6.unroute("**/api/admin/update*")
     page6.unroute("**/api/status")

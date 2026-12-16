@@ -11,7 +11,16 @@ import time
 from .web import HTTPError
 
 COOKIE = "seance_session"
+# a session expires after this many days WITHOUT use (each use pushes the date back): a browser after a month,
+# the Noxa apps (TV, phone, computer) after a year, so a device in daily use never has to sign in again
 SESSION_DAYS = 30
+APP_SESSION_DAYS = 365
+APP_AGENTS = ("NoxaApp/", "NexisApp/", "Electron/")  # TV and phone apps; the desktop app is Electron
+
+
+def session_days(req):
+    ua = req.headers.get("User-Agent") or ""
+    return APP_SESSION_DAYS if any(a in ua for a in APP_AGENTS) else SESSION_DAYS
 SCRYPT = dict(n=2 ** 14, r=8, p=1)
 
 
@@ -83,11 +92,12 @@ def _token_hash(token):
 def create_session(db, req, user_id, secure):
     token = secrets.token_urlsafe(32)
     now = int(time.time())
+    days = session_days(req)
     db.run("INSERT INTO sessions(token_hash,user_id,created_at,expires_at,last_seen,user_agent,ip) "
            "VALUES(?,?,?,?,?,?,?)",
-           (_token_hash(token), user_id, now, now + SESSION_DAYS * 86400, now,
+           (_token_hash(token), user_id, now, now + days * 86400, now,
             (req.headers.get("User-Agent") or "")[:200], req.client_ip))
-    req.set_cookies.append(_cookie(token, SESSION_DAYS * 86400, secure))
+    req.set_cookies.append(_cookie(token, days * 86400, secure))
 
 
 def _cookie(value, max_age, secure):
@@ -102,7 +112,7 @@ def clear_session(db, req, secure):
     req.set_cookies.append(_cookie("", 0, secure))
 
 
-def load_user(db, req):
+def load_user(db, req, secure=False):
     token = req.cookies.get(COOKIE)
     if not token or len(token) > 100:
         return None
@@ -113,7 +123,11 @@ def load_user(db, req):
     if not row or row["disabled"]:
         return None
     if now - row["s_last_seen"] > 300:
-        db.run("UPDATE sessions SET last_seen=? WHERE token_hash=?", (now, h))
+        # in use: the expiry moves back (at most every 5 minutes), and so does the cookie's
+        days = session_days(req)
+        db.run("UPDATE sessions SET last_seen=?, expires_at=MAX(expires_at, ?) WHERE token_hash=?",
+               (now, now + days * 86400, h))
+        req.set_cookies.append(_cookie(token, days * 86400, secure))
     req.session_hash = h
     for k in ("password_hash", "s_last_seen", "totp_secret", "totp_pending", "totp_recovery"):
         row.pop(k, None)  # secrets: never kept in the request
