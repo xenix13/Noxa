@@ -13,6 +13,18 @@ def chaps(*spec):
 
 
 class MarkersTest(unittest.TestCase):
+    def test_movies_only_trust_named_credits(self):
+        """A movie has no opening song: an "Intro" chapter (the first scene) or a chapter as long as a song is
+        not an intro to skip, only chapters named "Opening credits" / "End credits" are."""
+        c, d = chaps(("Chapter 1", 95), ("Chapter 2", 600), ("Chapter 3", 3000), ("Chapter 4", 90), ("Chapter 5", 30))
+        self.assertIn("intro", from_chapters(c, d))  # episode: guessed from the length
+        self.assertEqual(from_chapters(c, d, movie=True), {})
+        c, d = chaps(("Intro", 95), ("Story", 5000), ("Recap", 60))
+        self.assertEqual(from_chapters(c, d, movie=True), {})
+        c, d = chaps(("Opening Credits", 120), ("Story", 5000), ("End Credits", 400))
+        m = from_chapters(c, d, movie=True)
+        self.assertEqual((m["intro"]["start"], m["intro"]["end"], m["credits"]["start"]), (0, 120000, 5120000))
+
     def intro(self, *spec):
         c, d = chaps(*spec)
         m = from_chapters(c, d)

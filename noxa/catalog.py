@@ -557,7 +557,8 @@ def install(ctx, x):
         """Intro / credits markers: set by hand, otherwise named chapters, otherwise audio fingerprint,
         otherwise chapters as long as a song (estimate)."""
         probe = json.loads(row["probe"] or "{}")
-        out = chapter_markers(probe.get("chapters") or [], probe.get("duration") or (row["duration_ms"] or 0) / 1000)
+        out = chapter_markers(probe.get("chapters") or [], probe.get("duration") or (row["duration_ms"] or 0) / 1000,
+                              movie=row["type"] == "movie")
         for r in db.all("SELECT kind,start_ms,end_ms,source FROM markers WHERE rating_key=?", (str(row["id"]),)):
             cur = out.get(r["kind"])
             if r["source"] == "manual" or not cur or cur["source"] == "chapters-guess":

@@ -2192,13 +2192,14 @@ class SeanceTest(unittest.TestCase):
         self.assertEqual((st, ok["recovery_used"], ok["recovery_left"]), (200, True, 9))
         t = e.call("POST", "/api/login", {"username": "secu", "password": "motdepasse9"})[1]["ticket"]
         self.assertEqual(e.call("POST", "/api/login/2fa", {"ticket": t, "code": en["recovery_codes"][0]})[0], 401)
-        # switching profile to this account: the code is asked on top of the password
+        # switching profile to this account: its password (or PIN) is enough, the code only guards the sign-in page
         prof = [p for p in self.lea.call("GET", "/api/profiles")[1] if p["username"] == "secu"]
         if prof:
-            self.assertTrue(prof[0]["needs_code"])
+            self.assertFalse(prof[0]["needs_code"])
             lea2 = Client(self.base)
             lea2.call("POST", "/api/login", {"username": "lea", "password": "motdepasse2"})
-            self.assertEqual(lea2.call("POST", f"/api/profiles/{prof[0]['id']}/switch", {"password": "motdepasse9"})[0], 400)
+            self.assertEqual(lea2.call("POST", f"/api/profiles/{prof[0]['id']}/switch", {"password": "nope"})[0], 400)
+            self.assertEqual(lea2.call("POST", f"/api/profiles/{prof[0]['id']}/switch", {"password": "motdepasse9"})[0], 200)
         # managed profile: no two-factor authentication
         st, kid = self.admin.call("POST", "/api/admin/users", {"username": "geré", "display_name": "Géré", "managed": True})
         self.assertFalse(kid["two_factor"])

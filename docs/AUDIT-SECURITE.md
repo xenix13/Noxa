@@ -119,7 +119,7 @@ Le lecteur hls.js 1.5.15 est désormais **fourni dans le dépôt** (`static/vend
 - **Connexion en deux étapes** : un mot de passe correct ne crée pas de session pour un compte protégé, mais un jeton temporaire (5 minutes, 5 essais, en mémoire). Les essais erronés comptent dans la même limitation que les mots de passe (par adresse et par compte).
 - **Codes de secours** : 10 codes de 40 bits aléatoires, stockés hachés (SHA-256), à usage unique.
 - **Secret** : stocké dans la base (dossier `/var/lib/seance`, lisible par l'utilisateur `seance` uniquement), jamais renvoyé par l'API après l'activation ni conservé dans l'objet de requête.
-- **Contournements fermés** : le changement de profil vers un compte protégé exige aussi le code ; la désactivation exige mot de passe et code ; un profil géré ne peut pas l'activer, et passer un compte en profil géré la retire.
+- **Contournements fermés** : le changement de profil vers un compte protégé demande son PIN ou son mot de passe, pas le code (choix du 16/12/2026 : le code protège la page de connexion) ; la désactivation exige mot de passe et code ; un profil géré ne peut pas l'activer, et passer un compte en profil géré la retire.
 - **Récupération** : réinitialisation par un autre administrateur (journalisée), ou par la commande `noxa reset-2fa`, qui suppose un accès root au serveur.
 - **Bibliothèque tierce** : génération du QR code par qrcode-generator 2.0.4 (MIT), fournie dans le dépôt et vérifiée par empreinte SHA-256 à l'installation, chargée uniquement sur la page d'activation.
 

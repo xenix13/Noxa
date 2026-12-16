@@ -359,7 +359,7 @@ def register(app, ctx, x):
             v["current"] = u["id"] == req.user["id"]
             # without a PIN, a full account (with a password) or an administrator asks for its password
             v["needs"] = "pin" if u["pin_hash"] else ("none" if u["managed"] and not u["is_admin"] else "password")
-            v["needs_code"] = bool(u["totp_enabled"])
+            v["needs_code"] = False  # two-factor authentication guards the sign-in page, not the switch between profiles
             out.append(v)
         return out
 
@@ -403,9 +403,6 @@ def register(app, ctx, x):
             if not ok:
                 ctx.throttle.fail(key, "ip:" + req.client_ip)
                 raise HTTPError(400, "Code PIN incorrect" if target["pin_hash"] else "Mot de passe incorrect")
-            if target["totp_enabled"] and not twofa.verify_second_factor(db, target, b.get("code")):
-                ctx.throttle.fail(key, "ip:" + req.client_ip)
-                raise HTTPError(400, "Code de double authentification incorrect")
             ctx.throttle.reset(key)
             clear_session(db, req, ctx.cookie_secure)
             req.set_cookies.clear()
