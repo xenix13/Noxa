@@ -1671,7 +1671,7 @@ export default {
   "Synchronisé": "Synced",
   "Trakt et Letterboxd": "Trakt and Letterboxd",
   "Une fois pour tout le serveur : sur trakt.tv → Settings → Your API Apps → New Application, nom « Noxa », Redirect URI : urn:ietf:wg:oauth:2.0:oob. Copiez ici le Client ID et le Client Secret.": "Once for the whole server: on trakt.tv → Settings → Your API Apps → New Application, name “Noxa”, Redirect URI: urn:ietf:wg:oauth:2.0:oob. Copy the Client ID and Client Secret here.",
-  "trakt letterboxd synchroniser historique notes import export csv scrobble": "trakt letterboxd sync history ratings import export csv scrobble",
+  "trakt letterboxd imdb synchroniser historique notes import export csv scrobble": "trakt letterboxd imdb sync history ratings import export csv scrobble",
   "{a} reçu(s), {b} envoyé(s)": "{a} received, {b} sent",
   "{n} film(s) absent(s) de ce serveur": "{n} movie(s) not on this server",
   "Abonné à {title}": "Subscribed to {title}",
@@ -2406,4 +2406,10 @@ export default {
   "Ses comptes : non importés": "Its accounts: not imported",
   "Ne plus importer": "Stop importing",
   "Importer": "Import",
+  "Importer un export IMDb…": "Import an IMDb export…",
+  "Note IMDb ({n} votes) · ouvrir la page IMDb": "IMDb rating ({n} votes) · open the IMDb page",
+  "Ouvrir la page IMDb": "Open the IMDb page",
+  "Sur imdb.com, ouvrez « Vos notes » ou « Votre liste », puis Exporter : IMDb prépare un fichier CSV (rubrique Exports de votre compte). Envoyez-le ici : un film noté devient vu, la note passe de 10 à 5 étoiles, et la liste s’ajoute à « À regarder ». Les titres sont reconnus par leur identifiant IMDb.":
+    "On imdb.com, open “Your ratings” or “Your watchlist”, then Export: IMDb prepares a CSV file (Exports section of your account). Send it here: a rated movie becomes watched, the rating goes from 10 to 5 stars, and the watchlist is added to “Watchlist”. Titles are matched by their IMDb id.",
+  "{n} titre(s) absent(s) de ce serveur": "{n} title(s) not on this server",
 };

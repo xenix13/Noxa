@@ -617,6 +617,13 @@ EN = {
     "Fichier vide ou trop volumineux (20 Mo au plus)": "File empty or too large (20 MB at most)",
     "Identifiants Trakt invalides": "Invalid Trakt credentials",
     "Synchroniser avec Trakt": "Sync with Trakt",
+    "Actualiser les notes IMDb": "Refresh IMDb ratings",
+    "Télécharge les notes publiques d'IMDb (un fichier d'environ 8 Mo, sans clé) et garde celles des films et séries de vos bibliothèques, affichées sur leur fiche.":
+        "Downloads IMDb's public ratings (a file of about 8 MB, no key needed) and keeps those of the movies and shows in your libraries, shown on their page.",
+    "Aucun titre avec un identifiant IMDb pour l'instant": "No title with an IMDb id yet",
+    "{} note(s) IMDb": "{} IMDb rating(s)",
+    "Archive illisible": "Unreadable archive",
+    "Aucun export IMDb reconnu (fichier CSV de vos notes ou de votre liste)": "No IMDb export recognized (CSV file of your ratings or your watchlist)",
     "Pour chaque compte relié à Trakt : ce qui est vu, les notes et la liste « À regarder » passent d'un côté à l'autre. Rien n'est retiré.": "For each account linked to Trakt: watched items, ratings and the watchlist go both ways. Nothing is removed.",
     "Enregistrez l'application Trakt dans Paramètres → Trakt et Letterboxd.": "Register the Trakt application in Settings → Trakt and Letterboxd.",
     "{} compte(s) synchronisé(s)": "{} account(s) synced",

@@ -195,6 +195,59 @@ class TrackingTest(unittest.TestCase):
         st, r = u.call("POST", "/api/me/letterboxd", raw_body=b"PK pas un zip")
         self.assertEqual(st, 400)
 
+    def test_03_imdb_ratings_and_import(self):
+        brume, voyage, polaire = self.m("Brume"), self.m("Voyage"), self.m("olaire")
+        db = self.ctx.db
+        db.run("UPDATE items SET imdb_id='tt0000101' WHERE id=?", (int(brume["id"]),))
+        db.run("UPDATE items SET imdb_id='tt0000102' WHERE id=?", (int(voyage["id"]),))
+        db.release()
+        # weekly ratings: IMDb's public file (gzip), only the titles of the libraries are kept
+        import gzip
+        from noxa import imdb
+        body = gzip.compress(b"tconst\taverageRating\tnumVotes\ntt0000099\t5.0\t3\ntt0000101\t7.8\t12345\n")
+
+        class Dataset(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_GET(self):
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), Dataset)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        old, imdb.RATINGS_URL = imdb.RATINGS_URL, f"http://127.0.0.1:{srv.server_address[1]}/title.ratings.tsv.gz"
+        try:
+            self.assertEqual(imdb.refresh(self.ctx), 1)
+        finally:
+            imdb.RATINGS_URL = old
+            srv.shutdown()
+        d = self.admin.call("GET", f"/api/items/{brume['id']}")[1]
+        self.assertEqual((d["imdb_id"], d["imdb_rating"], d["imdb_votes"]), ("tt0000101", 7.8, 12345))
+        # import of IMDb exports: ratings (a rated movie becomes watched, 10 -> 5 stars) and the watchlist
+        u = Client(self.base)
+        self.admin.call("POST", "/api/admin/users", {"username": "ines", "password": "motdepasse4"})
+        u.call("POST", "/api/login", {"username": "ines", "password": "motdepasse4"})
+        ratings = ("Const,Your Rating,Date Rated,Title,Original Title,URL,Title Type,IMDb Rating,Runtime (mins),Year\n"
+                   "tt0000102,8,2024-03-02,Autre titre,Autre titre,https://www.imdb.com/title/tt0000102/,Movie,7.1,90,1990\n"
+                   "tt0009999,6,2024-03-02,Film Introuvable,Film Introuvable,,Movie,6,90,1999\n"
+                   "tt0008888,9,2024-03-02,Un épisode,Un épisode,,TV Episode,8,40,2001\n")
+        watch = ("Position,Const,Created,Modified,Description,Title,Original Title,URL,Title Type,IMDb Rating,Runtime (mins),Year,Your Rating\n"
+                 f"1,tt0000500,2024-01-01,2024-01-01,,{polaire['title']},{polaire['title']},,Movie,7,90,{polaire['year']},\n")
+        z = io.BytesIO()
+        with zipfile.ZipFile(z, "w") as f:
+            f.writestr("ratings.csv", ratings)
+            f.writestr("watchlist.csv", watch)
+        st, r = u.call("POST", "/api/me/imdb", raw_body=z.getvalue(), headers={"Content-Type": "application/zip"})
+        self.assertEqual(st, 200, r)
+        self.assertEqual((r["watched"], r["rated"], r["watchlist"], r["unmatched"]), (1, 1, 1, ["Film Introuvable (1999)"]))
+        self.assertTrue(self.watched(u, "Voyage"))
+        self.assertEqual(u.call("GET", f"/api/items/{voyage['id']}")[1]["stars"], 4)
+        self.assertTrue(u.call("GET", f"/api/items/{polaire['id']}")[1]["in_watchlist"])
+        st, r = u.call("POST", "/api/me/imdb", raw_body=b"Name,Year\nX,2000\n")
+        self.assertEqual(st, 400)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -377,6 +377,7 @@ def register(app, ctx, x):
         d.update(summary=r["summary"], tagline=r["tagline"], studio=r["studio"], released=r["released"],
                  genres=json.loads(r["genres"] or "[]"), directors=people.get("directors", []),
                  cast=people.get("cast", [])[:20], original_title=r["original_title"], tmdb_id=r["tmdb_id"],
+                 imdb_id=r["imdb_id"], imdb_rating=r["imdb_rating"], imdb_votes=r["imdb_votes"],
                  meta_state=r["meta_state"])
         if d["type"] == "episode" and not d["summary"]:
             show = db.one("SELECT genres FROM items WHERE id=?", (r["show_id"],))

@@ -106,6 +106,9 @@ When a Seerr account matches a Noxa account (username, display name or the start
 
 - **Trakt:** an administrator registers an app once on trakt.tv (*Settings → Your API Apps → New Application*, Redirect URI `urn:ietf:wg:oauth:2.0:oob`) and pastes its Client ID and Client Secret on this page. Each person then links their account with a code typed on trakt.tv: Noxa never sees the Trakt password. Every 6 hours and on demand, movies and episodes watched on one side become watched on the other (with their date), ratings are added (1 to 5 stars here, 1 to 10 on Trakt) and so is the watchlist. Nothing is ever removed.
 - **Letterboxd** (no public API, so files): **Export for Letterboxd** produces a CSV of your watched movies with dates and ratings, to import on letterboxd.com. **Import the Letterboxd export…** reads the ZIP downloaded from Letterboxd (watched films, diary, ratings, watchlist) and matches films by title and year; those not on the server are listed.
+- **IMDb** (files too): on imdb.com, export *Your ratings* or *Your watchlist* (IMDb prepares a CSV in the *Exports* section of your account), then **Import an IMDb export…** here. A rated movie becomes watched, with its date; the rating goes from 1-10 to 1-5 stars (a rated show only gets the rating); the watchlist is added to yours. Titles are matched by their IMDb id, then by title and year.
+
+Title pages also show the **IMDb rating** and link to the title's IMDb page. Ratings come from the public file IMDb publishes (about 8 MB, no key), refreshed once a week by the *Refresh IMDb ratings* task.
 
 ## Languages
 

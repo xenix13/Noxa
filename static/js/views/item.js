@@ -556,7 +556,13 @@ function metaLine(d) {
   if (d.rating) bits.push(`★ ${Number(d.rating).toFixed(1)}`);
   if (d.media && d.media.resolution) bits.push(/^\d+$/.test(d.media.resolution) ? `${d.media.resolution}p` : d.media.resolution.toUpperCase());
   if (d.type === 'show' && d.leaves) bits.push(tr('{p1}/{leaves} épisodes vus', { p1: d.watched_count || 0, leaves: d.leaves }));
-  return h('div.meta-line', bits.map((b) => h('span', String(b))));
+  // IMDb: its rating when known, and a link to the title's page
+  if (d.imdb_id && /^tt\d+$/.test(d.imdb_id)) {
+    bits.push(h('a.imdb-link', { href: `https://www.imdb.com/title/${d.imdb_id}/`, target: '_blank', rel: 'noopener noreferrer',
+      title: d.imdb_votes ? tr('Note IMDb ({n} votes) · ouvrir la page IMDb', { n: d.imdb_votes.toLocaleString(locale()) }) : tr('Ouvrir la page IMDb') },
+    d.imdb_rating ? `IMDb ${Number(d.imdb_rating).toFixed(1)}` : 'IMDb ↗'));
+  }
+  return h('div.meta-line', bits.map((b) => (b instanceof Node ? b : h('span', String(b)))));
 }
 
 function episodeRow(e, refresh) {

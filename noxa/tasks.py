@@ -639,6 +639,23 @@ class TraktTask(Task):
 
 
 
+class ImdbTask(Task):
+    id = "imdb"
+    name = "Actualiser les notes IMDb"
+    description = ("Télécharge les notes publiques d'IMDb (un fichier d'environ 8 Mo, sans clé) et garde celles des "
+                   "films et séries de vos bibliothèques, affichées sur leur fiche.")
+    category = "Bibliothèques"
+    default = {"mode": "weekly", "weekday": 2, "time": "04:30"}
+
+    def run(self, ctx, job, opts):
+        from . import imdb
+        n = imdb.refresh(ctx, job)
+        job.progress = 1
+        if n is None:
+            return "Aucun titre avec un identifiant IMDb pour l'instant"
+        return f"{n} note(s) IMDb"
+
+
 class BackupTask(Task):
     id = "backup"
     name = "Sauvegarder le serveur"
@@ -680,7 +697,7 @@ class ColdFreeTask(Task):
                 f"{r['freed']} libéré(s), {r['errors']} erreur(s)")
 
 
-TASKS = [ScanTask(), MetadataTask(), TraktTask(), ChapterImagesTask(), IntroTask(), SubtitlesTask(), OpenSubtitlesTask(), WhisperTask(), LiveTask(),
+TASKS = [ScanTask(), MetadataTask(), ImdbTask(), TraktTask(), ChapterImagesTask(), IntroTask(), SubtitlesTask(), OpenSubtitlesTask(), WhisperTask(), LiveTask(),
          CleanupTask(), BackupTask(), ColdFreeTask()]
 
 

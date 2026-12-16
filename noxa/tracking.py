@@ -57,11 +57,11 @@ class Library:
     def __init__(self, ctx, x, user):
         db = ctx.db
         allowed = sorted(int(i) for i in x.allowed_set(user) if str(i).isdigit())
-        self.movies, self.shows, self.episodes, self.by_title = {}, {}, {}, {}
+        self.movies, self.shows, self.episodes, self.by_title, self.by_imdb = {}, {}, {}, {}, {}
         if not allowed:
             return
         marks = ",".join("?" * len(allowed))
-        rows = db.all("SELECT i.id, i.type, i.title, i.original_title, i.year, i.tmdb_id, i.show_id, i.idx, i.age, "
+        rows = db.all("SELECT i.id, i.type, i.title, i.original_title, i.year, i.tmdb_id, i.imdb_id, i.show_id, i.idx, i.age, "
                       "p.idx AS season, COALESCE(sh.age, i.age) AS eff_age FROM items i "
                       "LEFT JOIN items p ON p.id=i.parent_id LEFT JOIN items sh ON sh.id=i.show_id "
                       f"WHERE i.library_id IN ({marks}) AND i.type IN ('movie','show','episode')", allowed)
@@ -69,6 +69,8 @@ class Library:
         for r in rows:
             if not x.visible(user, r):
                 continue
+            if r["imdb_id"] and r["type"] in ("movie", "show"):
+                self.by_imdb.setdefault(r["imdb_id"], r)
             if r["type"] == "movie":
                 if r["tmdb_id"]:
                     self.movies.setdefault(r["tmdb_id"], r)
@@ -463,6 +465,80 @@ class Tracking:
         return out
 
 
+    def imdb_import(self, user, data):
+        """IMDb exports (imdb.com → Your account → Your ratings / Your watchlist → Export, CSV files; a ZIP of
+        them works too) -> summary {watched, rated, watchlist, unmatched}. Titles are matched by IMDb id, then by
+        title and year. A rated movie counts as watched; a rated show only gets the rating."""
+        texts = []
+        if data[:2] == b"PK":
+            try:
+                with zipfile.ZipFile(io.BytesIO(data)) as z:
+                    texts = [z.read(n) for n in z.namelist() if n.lower().endswith(".csv") and z.getinfo(n).file_size < MAX_IMPORT]
+            except zipfile.BadZipFile:
+                raise TraktError("Archive illisible")
+        else:
+            texts = [data]
+        db, uid, x = self.ctx.db, user["id"], self.ctx.x
+        lib = Library(self.ctx, x, user)
+        seen = {int(r["rating_key"]) for r in db.all("SELECT rating_key FROM progress WHERE user_id=? AND watched=1", (uid,))
+                if str(r["rating_key"]).isdigit()}
+        stars = {r["item_id"] for r in db.all("SELECT item_id FROM stars WHERE user_id=?", (uid,))}
+        out = {"watched": 0, "rated": 0, "watchlist": 0, "unmatched": []}
+        missed, recognized = set(), False
+        for raw in texts:
+            rows = list(csv.DictReader(io.StringIO(raw.decode("utf-8-sig", "replace"))))
+            if not rows or "Const" not in rows[0]:
+                continue
+            recognized = True
+            watchlist = "Position" in rows[0]
+            for r in rows:
+                kind = (r.get("Title Type") or "").lower()
+                if "episode" in kind:
+                    continue  # episodes: not matched (their IMDb ids are not known here)
+                m = lib.by_imdb.get((r.get("Const") or "").strip())
+                if not m and ("movie" in kind or not kind):
+                    try:
+                        year = int(r.get("Year") or 0) or None
+                    except ValueError:
+                        year = None
+                    m = lib.movie_by_title(r.get("Original Title") or r.get("Title") or "", year) or \
+                        lib.movie_by_title(r.get("Title") or "", year)
+                if not m:
+                    if r.get("Title"):
+                        missed.add(f"{r['Title']} ({r.get('Year') or '?'})")
+                    continue
+                try:
+                    rating = float(r.get("Your Rating") or 0)
+                except ValueError:
+                    rating = 0
+                if watchlist and not rating:
+                    if m["id"] not in seen and db.run("INSERT OR IGNORE INTO watchlist(user_id, item_id, added_at) VALUES(?,?,?)",
+                                                      (uid, m["id"], int(time.time()))).rowcount:
+                        out["watchlist"] += 1
+                    continue
+                if not rating:
+                    continue
+                if m["type"] == "movie" and m["id"] not in seen:
+                    when = int(time.time())
+                    v = (r.get("Date Rated") or "").strip()
+                    try:
+                        when = int(time.mktime(time.strptime(v[:10], "%Y-%m-%d"))) if v else when
+                    except ValueError:
+                        pass
+                    self.mark_watched(uid, m["id"], when)
+                    seen.add(m["id"])
+                    out["watched"] += 1
+                if m["id"] not in stars:
+                    x.set_stars(uid, m["id"], max(1, min(5, round(rating / 2))))  # 1-10 on IMDb, 1-5 here
+                    stars.add(m["id"])
+                    out["rated"] += 1
+        if not recognized:
+            raise TraktError("Aucun export IMDb reconnu (fichier CSV de vos notes ou de votre liste)")
+        out["unmatched"] = sorted(missed)[:100]
+        out["unmatched_count"] = len(missed)
+        return out
+
+
 # ------------------------------------------------------------------ routes
 def register(app, ctx, x):
     import re
@@ -531,8 +607,7 @@ def register(app, ctx, x):
         return Response(data, 200, "text/csv; charset=utf-8",
                         {"Content-Disposition": 'attachment; filename="noxa-letterboxd.csv"', "Cache-Control": "no-store"})
 
-    @app.route("POST", "/api/me/letterboxd")
-    def lb_import(req):
+    def read_upload(req):
         try:
             length = int(req.headers.get("Content-Length") or 0)
         except ValueError:
@@ -548,7 +623,20 @@ def register(app, ctx, x):
                 raise HTTPError(400, "Envoi interrompu")
             data.append(chunk)
             left -= len(chunk)
+        return b"".join(data)
+
+    @app.route("POST", "/api/me/letterboxd")
+    def lb_import(req):
+        data = read_upload(req)
         try:
-            return tk.letterboxd_import(req.user, b"".join(data))
+            return tk.letterboxd_import(req.user, data)
+        except TraktError as e:
+            raise HTTPError(400, str(e))
+
+    @app.route("POST", "/api/me/imdb")
+    def imdb_import(req):
+        data = read_upload(req)
+        try:
+            return tk.imdb_import(req.user, data)
         except TraktError as e:
             raise HTTPError(400, str(e))

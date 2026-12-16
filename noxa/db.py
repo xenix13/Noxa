@@ -805,6 +805,12 @@ MIGRATIONS = [
     ALTER TABLE peers ADD COLUMN import_users INTEGER;
     UPDATE peers SET import_users=1;
     """,
+    # 35 (5.0): IMDb rating (IMDb's public dataset, refreshed weekly by a task)
+    """
+    ALTER TABLE items ADD COLUMN imdb_rating REAL;
+    ALTER TABLE items ADD COLUMN imdb_votes INTEGER;
+    CREATE INDEX items_imdb ON items(imdb_id);
+    """,
 ]
 
 

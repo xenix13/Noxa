@@ -255,7 +255,7 @@ const ACCOUNT_DEFS = [
   { id: 'device', label: tr('Cet appareil'), icon: 'tv', lead: tr('Réglages propres à ce navigateur ou à cette TV, prioritaires sur ceux du profil.'),
     keys: tr('appareil tv téléphone qualité sous-titres taille animations mouvement télécommande manette navigateur') },
   { id: 'services', label: tr('Trakt et Letterboxd'), icon: 'link', lead: tr('Ce que vous regardez, vos notes et votre liste « À regarder », partagés avec Trakt ou Letterboxd.'),
-    keys: tr('trakt letterboxd synchroniser historique notes import export csv scrobble') },
+    keys: tr('trakt letterboxd imdb synchroniser historique notes import export csv scrobble') },
   { id: 'privacy', label: tr('Contenu et notifications'), icon: 'bell', lead: tr('Genres masqués, mode privé, notifications et heures calmes.'),
     keys: tr('genres masquer mode privé historique vie privée notifications épisodes heures calmes nuit silence') },
   { id: 'layout', label: tr('Accueil et menu'), icon: 'home', lead: tr('Ordre et affichage des rangées de l’accueil et des liens de la barre du haut.'),
@@ -290,7 +290,26 @@ async function servicesPage(body) {
     } catch (e) { lbResult.replaceChildren(h('p.form-error', e.message)); }
     lbFile.value = '';
   } });
-  clear(body, traktBox, h('section.panel', h('h2', 'Letterboxd'),
+  const imdbResult = h('div');
+  const imdbFile = h('input', { type: 'file', accept: '.zip,.csv,text/csv,application/zip', hidden: true, onchange: async () => {
+    const f = imdbFile.files[0];
+    if (!f) return;
+    imdbResult.replaceChildren(spinner());
+    try {
+      const r = await fetch('/api/me/imdb', { method: 'POST', body: f, credentials: 'same-origin', headers: { 'X-Noxa': '1', 'X-Lang': lang } });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || r.statusText);
+      imdbResult.replaceChildren(h('div.status-box.ok', tr('Import terminé : {w} film(s) marqué(s) comme vu(s), {r} note(s), {l} ajout(s) à « À regarder ».', { w: j.watched, r: j.rated, l: j.watchlist })),
+        j.unmatched_count ? h('details.small', h('summary', tr('{n} titre(s) absent(s) de ce serveur', { n: j.unmatched_count })),
+          h('ul', j.unmatched.map((n) => h('li', n)))) : null);
+    } catch (e) { imdbResult.replaceChildren(h('p.form-error', e.message)); }
+    imdbFile.value = '';
+  } });
+  const imdbBox = h('section.panel', h('h2', 'IMDb'),
+    h('p.muted.small', tr('Sur imdb.com, ouvrez « Vos notes » ou « Votre liste », puis Exporter : IMDb prépare un fichier CSV (rubrique Exports de votre compte). Envoyez-le ici : un film noté devient vu, la note passe de 10 à 5 étoiles, et la liste s’ajoute à « À regarder ». Les titres sont reconnus par leur identifiant IMDb.')),
+    h('div.actions-row', h('button.btn', { onclick: () => imdbFile.click() }, tr('Importer un export IMDb…')), imdbFile),
+    imdbResult);
+  clear(body, traktBox, imdbBox, h('section.panel', h('h2', 'Letterboxd'),
     h('p.muted.small', tr('Letterboxd n’a pas d’API publique : on passe par des fichiers. L’export contient vos films vus sur Noxa, avec la date et votre note, au format d’import de Letterboxd (letterboxd.com → Settings → Import & Export → Import). Pour l’import, téléchargez votre export Letterboxd (fichier ZIP) et envoyez-le ici : les films vus, les notes et la liste « À regarder » sont reconnus par titre et année.')),
     h('div.actions-row', h('a.btn', { href: '/api/me/letterboxd.csv', download: 'noxa-letterboxd.csv' }, icon('download'), tr('Exporter pour Letterboxd')),
       h('button.btn', { onclick: () => lbFile.click() }, tr('Importer l’export Letterboxd…')), lbFile),
