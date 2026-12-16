@@ -337,7 +337,7 @@ function watchlistButton(d) {
 
 function trailerButton(d) {
   const local = (d.extras || []).find((e) => e.extra_kind === 'trailer');
-  if (local) return h('a.btn.ghost', { href: `#/play/${local.id}` }, icon('film'), tr('Bande-annonce'));
+  if (local) return h('a.btn.ghost', { href: `#/play/${local.id}`, dataset: { solo: '' } }, icon('film'), tr('Bande-annonce'));
   if (!d.trailer) return null;
   return h('button.btn.ghost', { onclick: () => {
     const frame = h('iframe.trailer-frame', { src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(d.trailer)}?autoplay=1&rel=0`,
@@ -666,7 +666,7 @@ export async function renderItem(main, rk, ctx) {
   }
 
   if (d.extras && d.extras.length) {
-    parts.push(h('section.block', h('h2', tr('Bonus')), h('div.grid.wide', d.extras.map((e) => h('a.card.wide', { href: `#/play/${e.id}` },
+    parts.push(h('section.block', h('h2', tr('Bonus')), h('div.grid.wide', d.extras.map((e) => h('a.card.wide', { href: `#/play/${e.id}`, dataset: { solo: '' } },
       h('div.card-img', h('img', { src: img(e.thumb, 400, 225), alt: '', loading: 'lazy' }), h('span.play-hover', icon('play'))),
       h('div.card-title', e.title === d.title ? e.extra_label : e.title),
       h('div.card-sub', `${e.extra_label} · ${fmtTime(e.duration, false)}`))))));

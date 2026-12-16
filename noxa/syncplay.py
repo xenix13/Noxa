@@ -29,6 +29,7 @@ log = logging.getLogger("noxa.sync")
 
 WAIT_TIMEOUT = 12        # s: start again without the member that is too slow
 RELOAD_TIMEOUT = 60      # s: a member changing language or quality (extraction, ffmpeg restarted)
+START_TIMEOUT = 180      # s: a new title starts once every member's video is loaded (preparation, slow disk)
 GONE_AFTER = 40          # s without a connection: the member has left
 EMPTY_AFTER = 120        # s: empty group deleted
 REMOTE_PRESENT_FOR = 45  # s: "Noxa open" announced by a linked server (renewed every 15 s)
@@ -325,7 +326,7 @@ class Groups:
                 g.ref = now_ms()
                 for mm in g.members.values():
                     mm.ready = False
-                self._wait_for(g, list(g.members))
+                self._wait_for(g, list(g.members), START_TIMEOUT)
                 self._broadcast_state(g, "item", m.name)
             elif action == "buffering":
                 if m.ready:

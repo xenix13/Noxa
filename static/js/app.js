@@ -19,7 +19,7 @@ import { renderBook } from './views/books.js';
 import './remote.js'; // remote control, keyboard and gamepad
 import { aboutDialog } from './about.js';
 import { applyDevice, device } from './device.js';
-import { createGroupDialog, currentGroups, isFreshFeed, onGroups, startGroupsFeed, stopGroupsFeed } from './groups.js';
+import { chooseHowToWatch, createGroupDialog, currentGroups, isFreshFeed, launchableGroups, onGroups, startGroupsFeed, stopGroupsFeed } from './groups.js';
 import { canInstall, install, onInstallChange, setupInstall } from './install.js';
 import { shortcutsHelp } from './keys.js';
 import { forgetMe, list as listDownloads, pump, rememberMe, rememberedMe, supported as offlineSupported, syncProgress } from './offline.js';
@@ -227,6 +227,20 @@ async function offlineMode(e, page, parts, token) {
   await renderDownloads(main, ctx, { offline: true });
   return true;
 }
+// member of a watch group: starting a title asks whether to watch alone or with the group
+document.addEventListener('click', async (e) => {
+  const a = e.target.closest && e.target.closest('a[href^="#/play/"]');
+  if (!a || a.dataset.solo !== undefined || e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  const m = a.getAttribute('href').match(/^#\/play\/([^?]+)(?:\?(.*))?$/);
+  if (!m) return;
+  const params = new URLSearchParams(m[2] || '');
+  if (params.has('group') || params.has('cold') || params.has('shuffle') || !launchableGroups().length) return;
+  e.preventDefault();
+  try {
+    const to = await chooseHowToWatch(m[1], params);
+    if (to) location.hash = to;
+  } catch (err) { toast(err.message, 'bad'); }
+});
 // anti-spoiler: a click on a hidden overview shows it
 document.addEventListener('click', (e) => {
   const sp = e.target.closest && e.target.closest('.no-spoilers .spoiler:not(.revealed)');

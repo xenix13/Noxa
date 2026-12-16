@@ -1,6 +1,6 @@
 // "Watch together": live group list (one connection per tab, shared by all the pages)
 // and creating a group in advance (waiting room).
-import { post } from './api.js';
+import { get, post } from './api.js';
 import { field, h, modal, toggle } from './ui.js';
 import { tr } from './i18n.js';
 
@@ -84,6 +84,26 @@ export function stopGroupsFeed() {
 // Groups where a title can be started: those one is a member of and can control
 export function launchableGroups() {
   return groups.filter((g) => g.member && (g.is_host || !g.host_only));
+}
+
+// A member of a group starts a title: alone, or for the whole group (the group starts once every member's
+// video is loaded). Returns the address to open, or null when cancelled.
+export async function chooseHowToWatch(id, params) {
+  const lobbies = launchableGroups();
+  if (!lobbies.length) return `#/play/${id}${params.toString() ? `?${params}` : ''}`;
+  const pick = await modal(tr('Comment regarder ?'), h('p.muted.small',
+    tr('Vous faites partie d’un groupe : la lecture peut démarrer en même temps pour tous ses membres, dès que leur vidéo est chargée.')), [
+    { label: tr('Regarder seul'), value: 'alone' },
+    ...lobbies.slice(0, 2).map((g) => ({ label: tr('Lancer dans « {name} »', { name: g.name }), primary: true, value: g.id })),
+  ]);
+  if (!pick) return null;
+  if (pick === 'alone') return `#/play/${id}${params.toString() ? `?${params}` : ''}`;
+  let position = 0;
+  if (params.get('resume') === '1') {
+    try { const it = await get(`/api/items/${id}`); position = it.position && !it.watched ? it.position : 0; } catch { /* from the start */ }
+  } else if (params.get('t')) position = Math.max(0, Number(params.get('t')) * 1000 || 0);
+  await post(`/api/together/${pick}/cmd`, { action: 'item', item_id: Number(id) || id, position });
+  return `#/play/${id}?group=${pick}`;
 }
 
 export async function createGroupDialog(me) {
