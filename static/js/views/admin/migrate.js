@@ -51,9 +51,10 @@ export async function migratePage(body) {
         h('div.actions-row', h('button.btn.primary', { onclick: async (e) => {
           const mapping = rows.filter((r) => r.pick.value).map((r) => ({ from: r.u.id, name: r.u.name, account: Number(r.pick.value) }));
           if (!mapping.length) { toast(tr('Choisissez au moins un compte Noxa'), 'bad'); return; }
-          e.currentTarget.disabled = true;
+          const btn = e.currentTarget;
+          btn.disabled = true;
           try { showResult(await post('/api/admin/migrate/run', { ...creds(), mapping })); } catch (ex) { toast(ex.message, 'bad'); }
-          e.currentTarget.disabled = false;
+          btn.disabled = false;
         } }, tr('Importer l’historique')))));
     } catch (e) { clear(people); err.textContent = e.message; }
   };

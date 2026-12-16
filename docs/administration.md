@@ -2,7 +2,7 @@
 
 [← Back to the README](../README.md) · Previous: [Personalization](personalization.md)
 
-**Contents:** [Overview](#overview) · [Statistics](#statistics) · [Alerts](#alerts) · [Scheduled tasks](#scheduled-tasks) · [Backups](#backups-and-restore) · [Two-factor authentication](#two-factor-authentication) · [Security](#security) · [Command line](#command-line)
+**Contents:** [Overview](#overview) · [Statistics](#statistics) · [Alerts](#alerts) · [Scheduled tasks](#scheduled-tasks) · [Backups](#backups-and-restore) · [Coming from Jellyfin or Plex](#coming-from-jellyfin-or-plex) · [Two-factor authentication](#two-factor-authentication) · [Security](#security) · [Command line](#command-line)
 
 ## Overview
 
@@ -69,6 +69,15 @@ An alert is sent once, repeated once a day while the problem lasts, and clears i
 - **Encryption:** with a passphrase (*Encryption of off-server copies*), copies sent to S3, Google Drive and OneDrive are encrypted (AES-256, `.tar.gz.enc`): the provider cannot read them. Keep the passphrase somewhere else: without it those copies cannot be restored.
 - **Restore:** *Restore* on a backup of the list (including a linked server's copy), *Restore from a file…* (from your device, `.tar.gz` or `.enc`), *Restore from a server file…* (a path, e.g. on a mounted disk), or *See backups* of an external storage then *Restore*. Noxa checks the archive, restarts and puts it in place before opening the database; the previous state is kept in `data/before-restore-<date>`. A backup from a newer Noxa is refused; an older one is upgraded at start-up.
 - **Replace a dead server:** install Noxa on the new machine, create the admin account, then *Restore from a file…* with a backup downloaded from a linked server or an external storage. The server takes over the old one's identity, so linked servers recognize it. From the console, with Noxa stopped: `python3 -m noxa --data /var/lib/seance restore archive.tar.gz` (add `--passphrase "…"` for an `.enc` archive).
+
+## Coming from Jellyfin or Plex
+
+*Settings → Users → Coming from Jellyfin or Plex* brings each person's history over from the old server, once:
+
+- **What comes over:** movies and episodes watched (with their date), titles in progress (resume point), Jellyfin favorites (a *like* here, which steers the suggestions) and Plex ratings (stars here). Titles are matched by their TMDB id, then IMDb id, then, for movies, by title and year; titles missing from Noxa are counted, not created.
+- **Jellyfin:** give its address (e.g. `http://192.168.1.20:8096`) and an **API key** (*Dashboard → API Keys → +*). It gives every user's history: choose, for each Jellyfin user, the Noxa account (or profile) that receives it. Accounts with the same name are suggested.
+- **Plex:** give its address (e.g. `http://192.168.1.20:32400`) and an account's **token** ([Finding an authentication token](https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/)). Plex keeps each person's history under their own account, so a token gives that account's history only: repeat with each person's token.
+- **Safe to run again:** nothing changes on the old server, nothing already on Noxa is overwritten (a title watched here stays watched, a resume point here is kept), and the key or token is not stored. Running the import twice adds nothing the second time.
 
 ## Two-factor authentication
 
