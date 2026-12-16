@@ -32,7 +32,7 @@ An app can also get a key without asking anyone to copy it, by showing a code to
 
 ## Addresses
 
-All addresses answer `GET` requests with JSON.
+These addresses answer `GET` requests with JSON.
 
 | Address | What it returns |
 |---|---|
@@ -48,12 +48,32 @@ All addresses answer `GET` requests with JSON.
 | `/api/v1/recent` | Recently added titles (`limit`: 1-100, 20 by default). |
 | `/api/v1/stats` | Counts for a dashboard: movies, shows, episodes, libraries, and playback in progress (administrators only, `null` otherwise). |
 | `/api/v1/sessions` | Playback in progress: who, what, where in the title, direct play or conversion. Administrators only. |
+| `/api/v1/watchlist` | The profile's watchlist. |
+
+### Writing
+
+These addresses change **the key's own profile** only (what it watched, where it stopped, its watchlist), never another
+profile or the server's settings. They take and return JSON; the answer is the title as it is now (the same fields as
+`/api/v1/items/{id}`, with `in_watchlist`).
+
+| Request | What it does |
+|---|---|
+| `PUT /api/v1/items/{id}/watched` `{"watched": true}` | Marks a movie or an episode watched (`false`: not watched). On a show or a season, all its episodes. |
+| `PUT /api/v1/items/{id}/position` `{"position_ms": 754000}` | Sets the resume point of a movie or an episode. Near the end, it counts as watched, as in the players. |
+| `PUT /api/v1/watchlist/{id}` | Adds a movie or a show to the watchlist (for a season or an episode: its show). |
+| `DELETE /api/v1/watchlist/{id}` | Removes it. |
+
+```sh
+curl -X PUT -H "Authorization: Bearer nxk_…" -H "Content-Type: application/json" \
+     -d '{"watched": true}' https://media.example.com/api/v1/items/1234/watched
+```
 
 Every title (`Item`) has the same fields: `id`, `type` (`movie`, `show`, `season`, `episode`…), `title`, `year`,
 `library_id`, `duration_ms`, `rating`, `content_rating`, `added_at` (Unix time), `poster` and `backdrop` (image
 addresses on the server, to fetch with the same key), `watched` and `position_ms` (for the key's profile). Episodes
 and seasons add `show_id`, `show_title`, `season` and `episode`; shows and seasons add `episode_count` and
-`watched_count`. A field is always present; it is `null` when it is not known.
+`watched_count`. A field is always present; it is `null` when it is not known. `/api/v1/items/{id}` also gives
+`summary`, `original_title`, `genres`, `released`, `tmdb_id`, `imdb_id`, `imdb_rating` and `in_watchlist`.
 
 Errors use the usual HTTP codes with a JSON body `{"error": "…"}`: 401 without a valid key, 403 when the profile may
 not do it, 404 when the title or library does not exist **or the profile may not see it**, 400 for a wrong parameter.

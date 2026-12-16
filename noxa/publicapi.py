@@ -8,6 +8,7 @@ Sign in with an API key (Settings -> Devices -> API keys) sent as "Authorization
 The answers only show what the key's account may see. The handlers reuse the interface's: a v1 answer is a
 reshaped interface answer, so both always agree.
 """
+import json
 import time
 
 from . import __version__
@@ -19,19 +20,29 @@ API_VERSION = "1"
 def register(app, ctx, x):
     db = ctx.db
 
-    def internal(req, path, **args):
-        """Answer of the interface's GET address `path` for the same account (its handler, called directly)."""
-        for method, regex, fn, _opts in app.routes:
+    def internal(req, path, method="GET", body=None, **args):
+        """Answer of the interface's address `path` for the same account (its handler, called directly)."""
+        for verb, regex, fn, _opts in app.routes:
             m = regex.match(path)
-            if m and method == "GET":
-                saved = req.params, req.query
+            if m and verb == method:
+                saved = req.params, req.query, req._body
                 req.params = m.groupdict()
                 req.query = {k: [str(v)] for k, v in args.items() if v is not None}
+                if body is not None:
+                    req._body = json.dumps(body).encode()
                 try:
                     return fn(req)
                 finally:
-                    req.params, req.query = saved
+                    req.params, req.query, req._body = saved
         raise HTTPError(404, "Introuvable")
+
+    def detail(req, rk):
+        c = internal(req, f"/api/items/{rk}")
+        out = item(c)
+        out.update(summary=c.get("summary"), original_title=c.get("original_title"), genres=c.get("genres") or [],
+                   tmdb_id=c.get("tmdb_id"), released=c.get("released"), imdb_id=c.get("imdb_id"),
+                   imdb_rating=c.get("imdb_rating"), in_watchlist=bool(c.get("in_watchlist")))
+        return out
 
     def item(c):
         """Interface card -> v1 item (only the documented fields, always present, null when unknown)."""
@@ -87,11 +98,7 @@ def register(app, ctx, x):
 
     @app.route("GET", r"/api/v1/items/(?P<rk>\d{1,12})")
     def item_detail(req):
-        c = internal(req, f"/api/items/{req.params['rk']}")
-        out = item(c)
-        out.update(summary=c.get("summary"), original_title=c.get("original_title"), genres=c.get("genres") or [],
-                   tmdb_id=c.get("tmdb_id"), released=c.get("released"))
-        return out
+        return detail(req, req.params["rk"])
 
     @app.route("GET", r"/api/v1/items/(?P<rk>\d{1,12})/children")
     def item_children(req):
@@ -120,6 +127,47 @@ def register(app, ctx, x):
         return [{"id": s["id"], "user": s["user"], "title": s["title"], "state": s.get("state"),
                  "position_ms": s.get("position_ms") or 0, "mode": s.get("mode"), "quality": s.get("quality"),
                  "started_at": s.get("created_at")} for s in internal(req, "/api/admin/streams")]
+
+    # ------------------------------------------------------------ writing (the account's own state only)
+    def flag(req, name):
+        v = req.json().get(name)
+        if not isinstance(v, bool):
+            raise HTTPError(400, f"Paramètre invalide : {name}")
+        return v
+
+    @app.route("PUT", r"/api/v1/items/(?P<rk>\d{1,12})/watched")
+    def set_watched(req):
+        """Watched or not; on a show or a season, all its episodes."""
+        rk = req.params["rk"]
+        internal(req, f"/api/items/{rk}/watched", "POST", {"watched": flag(req, "watched")})
+        return detail(req, rk)
+
+    @app.route("PUT", r"/api/v1/items/(?P<rk>\d{1,12})/position")
+    def set_position(req):
+        """Resume point of a movie or an episode (near the end, it counts as watched, as in the players)."""
+        rk = req.params["rk"]
+        pos = req.json().get("position_ms")
+        if not isinstance(pos, int) or isinstance(pos, bool) or pos < 0:
+            raise HTTPError(400, "Paramètre invalide : position_ms")
+        if x.require_item(req.user, rk)["type"] not in ("movie", "episode"):
+            raise HTTPError(400, "Seuls les films et les épisodes ont une position de lecture")
+        internal(req, "/api/progress", "POST", {"id": rk, "position": pos, "state": "stopped"})
+        return detail(req, rk)
+
+    @app.route("GET", "/api/v1/watchlist")
+    def watchlist(req):
+        return [item(c) for c in internal(req, "/api/watchlist")]
+
+    @app.route("PUT", r"/api/v1/watchlist/(?P<rk>\d{1,12})")
+    def watchlist_add(req):
+        """Adds a movie or a show (for a season or an episode: its show)."""
+        internal(req, f"/api/items/{req.params['rk']}/watchlist", "POST", {"on": True})
+        return detail(req, req.params["rk"])
+
+    @app.route("DELETE", r"/api/v1/watchlist/(?P<rk>\d{1,12})")
+    def watchlist_remove(req):
+        internal(req, f"/api/items/{req.params['rk']}/watchlist", "POST", {"on": False})
+        return detail(req, req.params["rk"])
 
     @app.route("GET", "/api/v1/stats")
     def stats(req):
@@ -162,7 +210,7 @@ ITEM = _obj({
     "backdrop", "watched", "position_ms"])
 ITEM_DETAIL = {"allOf": [{"$ref": "#/components/schemas/Item"}, _obj({
     "summary": _null(S), "original_title": _null(S), "genres": {"type": "array", "items": S}, "tmdb_id": _null(I),
-    "released": _null(S)})]}
+    "released": _null(S), "imdb_id": _null(S), "imdb_rating": _null(N), "in_watchlist": B})]}
 ITEMS = {"type": "array", "items": {"$ref": "#/components/schemas/Item"}}
 
 
@@ -185,6 +233,20 @@ def _param(name, where="query", schema=S, required=False, desc=""):
 
 
 ID = _param("id", "path", {"type": "string", "pattern": r"^\d+$"})
+DETAIL = {"$ref": "#/components/schemas/ItemDetail"}
+
+
+def _write(summary, body=None, description=None):
+    """A v1 address that changes the account's own state (never another account's, never the server's)."""
+    op = {"summary": summary, "parameters": [ID],
+          "responses": {"200": {"description": "The title, as it is now", "content": {"application/json": {"schema": DETAIL}}},
+                        "400": {"description": "Invalid value"}, "401": {"description": "Missing or invalid API key"},
+                        "404": {"description": "No such title, or not visible to the account"}}}
+    if body:
+        op["requestBody"] = {"required": True, "content": {"application/json": {"schema": body}}}
+    if description:
+        op["description"] = description
+    return op
 OPENAPI = {
     "openapi": "3.0.3",
     "info": {"title": "Noxa public API", "version": API_VERSION,
@@ -208,7 +270,16 @@ OPENAPI = {
             _param("size", schema={"type": "integer", "minimum": 1, "maximum": 200, "default": 50}),
             _param("sort", schema={"type": "string", "enum": ["title", "added", "year", "rating"], "default": "title"}),
             _param("dir", schema={"type": "string", "enum": ["asc", "desc"]})]),
-        "/api/v1/items/{id}": _get("A movie, show, season or episode", {"$ref": "#/components/schemas/ItemDetail"}, [ID]),
+        "/api/v1/items/{id}": _get("A movie, show, season or episode", DETAIL, [ID]),
+        "/api/v1/items/{id}/watched": {"put": _write("Mark watched or not watched", _obj({"watched": B}),
+                                                     "On a show or a season: all its episodes.")},
+        "/api/v1/items/{id}/position": {"put": _write("Set the resume point of a movie or an episode",
+                                                      _obj({"position_ms": {"type": "integer", "minimum": 0}}),
+                                                      "Near the end, the title counts as watched, as in the players.")},
+        "/api/v1/watchlist": _get("The account's watchlist", ITEMS),
+        "/api/v1/watchlist/{id}": {
+            "put": _write("Add to the watchlist", description="For a season or an episode: its show."),
+            "delete": _write("Remove from the watchlist", description="For a season or an episode: its show.")},
         "/api/v1/items/{id}/children": _get("Seasons of a show, episodes of a season", ITEMS, [ID]),
         "/api/v1/search": _get("Titles matching a text (2 characters or more)", _obj(
             {"movies": ITEMS, "shows": ITEMS, "episodes": ITEMS}), [_param("q", required=True)]),

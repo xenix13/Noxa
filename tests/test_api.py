@@ -263,6 +263,33 @@ class SeanceTest(unittest.TestCase):
         admin_key = {"X-Api-Key": ak["key"]}
         get("/api/v1/sessions", "/api/v1/sessions", admin_key)
         self.assertIsInstance(get("/api/v1/stats", "/api/v1/stats", admin_key)["active_sessions"], int)
+        # writing: the account's own state (watched, resume point, watchlist), with the key and no CSRF header
+        from tests.test_publicapi import write_schema
+
+        def write(method, path, schema_path, body=None, status=200):
+            st, r = app.call(method, path, body, headers=key, csrf=False)
+            self.assertEqual(st, status, (path, r))
+            if status == 200:
+                self.assertEqual(check(r, write_schema(method, schema_path)), [], path)
+            return r
+
+        movie = page["items"][0]
+        r = write("PUT", f"/api/v1/items/{movie['id']}/watched", "/api/v1/items/{id}/watched", {"watched": True})
+        self.assertTrue(r["watched"])
+        self.assertFalse(write("PUT", f"/api/v1/items/{movie['id']}/watched", "/api/v1/items/{id}/watched",
+                               {"watched": False})["watched"])
+        write("PUT", f"/api/v1/items/{movie['id']}/watched", "", {"watched": "yes"}, 400)
+        pos = movie["duration_ms"] // 3  # (test files last a few seconds)
+        r = write("PUT", f"/api/v1/items/{movie['id']}/position", "/api/v1/items/{id}/position", {"position_ms": pos})
+        self.assertEqual(r["position_ms"], pos)
+        write("PUT", f"/api/v1/items/{show['id']}/position", "", {"position_ms": 5}, 400)  # a show has no position
+        r = write("PUT", f"/api/v1/items/{seasons[0]['id']}/watched", "/api/v1/items/{id}/watched", {"watched": True})
+        self.assertTrue(all(e["watched"] for e in get(f"/api/v1/items/{seasons[0]['id']}/children", "/api/v1/items/{id}/children")))
+        self.assertTrue(write("PUT", f"/api/v1/watchlist/{eps[0]['id']}", "/api/v1/watchlist/{id}")["in_watchlist"])
+        self.assertEqual([c["id"] for c in get("/api/v1/watchlist", "/api/v1/watchlist")], [show["id"]])  # its show
+        self.assertFalse(write("DELETE", f"/api/v1/watchlist/{show['id']}", "/api/v1/watchlist/{id}")["in_watchlist"])
+        self.assertEqual(get("/api/v1/watchlist", "/api/v1/watchlist"), [])
+        write("PUT", f"/api/v1/watchlist/{self.libs['Séries']}0", "", None, 404)
 
     # ------------------------------------------------------------- scan / meta
     def test_scan_counts_and_unrecognized(self):

@@ -26,7 +26,11 @@ FROZEN = {
     "/api/v1/recent": set(),
     "/api/v1/sessions": {"id", "user", "title", "state", "position_ms", "mode", "quality", "started_at"},
     "/api/v1/stats": {"movies", "shows", "episodes", "libraries", "active_sessions"},
+    "/api/v1/watchlist": set(),
 }
+# addresses that change the account's own state (5.0): method, path
+FROZEN_WRITES = {("PUT", "/api/v1/items/{id}/watched"), ("PUT", "/api/v1/items/{id}/position"),
+                 ("PUT", "/api/v1/watchlist/{id}"), ("DELETE", "/api/v1/watchlist/{id}")}
 FROZEN_ITEM = {"id", "type", "title", "year", "library_id", "duration_ms", "rating", "content_rating", "added_at",
                "poster", "backdrop", "watched", "position_ms"}
 
@@ -67,6 +71,10 @@ def response_schema(path):
     return publicapi.OPENAPI["paths"][path]["get"]["responses"]["200"]["content"]["application/json"]["schema"]
 
 
+def write_schema(method, path):
+    return publicapi.OPENAPI["paths"][path][method.lower()]["responses"]["200"]["content"]["application/json"]["schema"]
+
+
 def required_of(schema):
     schema = resolve(schema)
     if schema.get("type") == "array":
@@ -81,7 +89,10 @@ class ContractTest(unittest.TestCase):
             self.assertIn(path, paths, f"{path} was removed from the v1 contract")
             self.assertLessEqual(fields, required_of(response_schema(path)), path)
         self.assertLessEqual(FROZEN_ITEM, set(publicapi.ITEM["required"]))
-        self.assertLessEqual(set(paths), set(FROZEN), "new v1 address: add it to FROZEN in this test")
+        documented = {(m.upper(), p) for p, ops in paths.items() for m in ops}
+        self.assertLessEqual(FROZEN_WRITES, documented, "a v1 write address was removed")
+        self.assertEqual(documented, {("GET", p) for p in FROZEN} | FROZEN_WRITES,
+                         "new v1 address: add it to FROZEN or FROZEN_WRITES in this test")
 
     def test_every_documented_address_is_served_and_every_served_one_documented(self):
         work = tempfile.mkdtemp()
@@ -90,9 +101,10 @@ class ContractTest(unittest.TestCase):
         for method, regex, _fn, _opts in app.routes:
             p = regex.pattern.strip("^$")
             if p.startswith("/api/v1/"):
-                self.assertEqual(method, "GET", p)  # v1 only reads; writing would need its own review
-                served.add(p.replace(r"(?P<lid>\d{1,6})", "{id}").replace(r"(?P<rk>\d{1,12})", "{id}"))
-        self.assertEqual(served, set(publicapi.OPENAPI["paths"]))
+                served.add((method, p.replace(r"(?P<lid>\d{1,6})", "{id}").replace(r"(?P<rk>\d{1,12})", "{id}")))
+        self.assertEqual(served, {(m.upper(), p) for p, ops in publicapi.OPENAPI["paths"].items() for m in ops})
+        # writing only touches the account's own state: no write address under an admin-only path
+        self.assertFalse([w for w in served if w[0] != "GET" and "admin" in w[1]])
 
 
 if __name__ == "__main__":

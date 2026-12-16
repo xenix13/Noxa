@@ -618,6 +618,7 @@ EN = {
     "Identifiants Trakt invalides": "Invalid Trakt credentials",
     "Synchroniser avec Trakt": "Sync with Trakt",
     "Actualiser les notes IMDb": "Refresh IMDb ratings",
+    "Seuls les films et les épisodes ont une position de lecture": "Only movies and episodes have a playback position",
     "Télécharge les notes publiques d'IMDb (un fichier d'environ 8 Mo, sans clé) et garde celles des films et séries de vos bibliothèques, affichées sur leur fiche.":
         "Downloads IMDb's public ratings (a file of about 8 MB, no key needed) and keeps those of the movies and shows in your libraries, shown on their page.",
     "Aucun titre avec un identifiant IMDb pour l'instant": "No title with an IMDb id yet",
