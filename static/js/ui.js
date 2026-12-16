@@ -65,7 +65,8 @@ export function store(key, value) {
 export function img(path, w, h) {
   if (!path) return '';
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  return `/api/img?p=${encodeURIComponent(path)}&w=${Math.round(w * dpr)}&h=${Math.round(h * dpr)}`;
+  // c=2 (4.5.4): new addresses, so frames kept a week by browsers in place of a poster are asked for again
+  return `/api/img?p=${encodeURIComponent(path)}&w=${Math.round(w * dpr)}&h=${Math.round(h * dpr)}&c=2`;
 }
 
 export function fmtTime(ms, withHours = false) {

@@ -19,7 +19,7 @@ class RelayMixin:
         return self.ctx.db.one("SELECT id, peer_id, remote_id, type FROM items WHERE id=? AND peer_id IS NOT NULL",
                                (int(rk),))
 
-    def image(self, item, kind, w, h):
+    def image(self, item, kind, w, h, info=None):
         tag = hashlib.sha1(f"fed|{item['peer_id']}|{item['remote_id']}|{kind}|{item['img_version']}|{w}|{h}".encode()).hexdigest()
         dest = os.path.join(self.ctx.data_dir, "cache", "img", tag + ".jpg")
         if os.path.isfile(dest):
@@ -32,6 +32,7 @@ class RelayMixin:
             resp, close = self.request(peer, "GET", f"/fed/img/{int(item['remote_id'])}/{kind}?w={w}&h={h}", timeout=10)
             try:
                 data = resp.read(20 * 1024 * 1024) if resp.status == 200 else None
+                stand_in = resp.getheader("X-Noxa-Stand-In") == "1"
             finally:
                 close()
         except (FedError, OSError, http.client.HTTPException) as e:
@@ -39,6 +40,10 @@ class RelayMixin:
             return None
         if not data:
             return None
+        if stand_in:  # a frame standing in for its poster: kept apart, asked for again next time
+            dest = os.path.join(self.ctx.data_dir, "cache", "img", tag + ".standin.jpg")
+            if info is not None:
+                info["stand_in"] = True
         tmp = dest + f".{threading.get_ident()}.tmp"
         with open(tmp, "wb") as f:
             f.write(data)

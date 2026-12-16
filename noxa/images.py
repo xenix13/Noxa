@@ -97,7 +97,8 @@ class Images:
                                "e.type='episode' ORDER BY s.idx=0, s.idx, e.idx LIMIT 1", (show_id,))
 
     def resolve(self, item, kind):
-        """-> ('file', path) or ('frame', video file, instant) or None."""
+        """-> ('file', path) or ('frame', video file, instant, stand_in) or None. stand_in: the title has a picture
+        (TMDB, local file) that could not be had just now (TMDB slow or unreachable): the frame only stands in."""
         db = self.ctx.db
         t = item["type"]
         show = db.one("SELECT * FROM items WHERE id=?", (item["show_id"],)) if item["show_id"] else None
@@ -115,6 +116,7 @@ class Images:
             src = self._source(spec, k)
             if src:
                 return ("file", src)
+        stand_in = any(spec for spec, _k in chain)
         # fallback: a frame of the video
         video = None
         if t in ("movie", "episode", "extra"):
@@ -123,7 +125,7 @@ class Images:
             video = self._first_episode(item["show_id"] or item["id"])
         if video and video["key"] and os.path.isfile(video["key"]) and not media.is_strm(video["key"]):
             dur = (video["duration_ms"] or 0) / 1000
-            return ("frame", video["key"], max(1.0, dur * (0.2 if t == "movie" else 0.15)) if dur else 10.0)
+            return ("frame", video["key"], max(1.0, dur * (0.2 if t == "movie" else 0.15)) if dur else 10.0, stand_in)
         return None
 
     def get_collection(self, coll, kind, w, h):
@@ -143,21 +145,23 @@ class Images:
                 return None
         return dest
 
-    def get(self, item, kind, w, h):
+    def get(self, item, kind, w, h, info=None):
+        """-> path of the picture. info (dict): "stand_in" set when it is a frame standing in for a picture that
+        could not be had just now: not to be kept long by the browser, the real one comes back next time."""
         # name of the picture asked for: changes with the metadata (new poster), so a picture
         # not found yesterday is looked for again as soon as a source appears
         key = (f"{item.get('peer_id') or ''}|{item['id']}|{kind}|{item.get('img_version')}|{item.get('poster')}|"
                f"{item.get('backdrop')}|{item.get('still')}|{w}|{h}")
         if self._is_missing(key):
             return None
-        path = self._get(item, kind, w, h)
+        path = self._get(item, kind, w, h, info)
         if not path:
             self._mark_missing(key, PEER_MISSING_TTL if item.get("peer_id") else MISSING_TTL)
         return path
 
-    def _get(self, item, kind, w, h):
+    def _get(self, item, kind, w, h, info=None):
         if item.get("peer_id"):  # item of a linked server: its picture comes from it
-            return self.ctx.fed.image(item, kind, w, h)
+            return self.ctx.fed.image(item, kind, w, h, info)
         if item["type"] in ("photo", "album"):  # photo library: the photo itself (for the album: the most recent)
             photo = item if item["type"] == "photo" else photos.cover(self.ctx.db, item["id"])
             return photos.render(self.ctx, photo, w, h, crop=True) if photo else None
@@ -167,6 +171,10 @@ class Images:
         src = self.resolve(item, kind)
         if not src:
             return None
+        if src[0] == "frame":
+            if src[3] and info is not None:
+                info["stand_in"] = True
+            src = src[:3]
         tag = hashlib.sha1(f"{item['id']}|{kind}|{item['img_version']}|{src}|{w}|{h}".encode()).hexdigest()
         dest = os.path.join(self.cache, tag + ".jpg")
         if os.path.isfile(dest):
