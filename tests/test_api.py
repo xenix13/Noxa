@@ -2563,6 +2563,12 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(update.progress(log_en)[:2], (80, "Redémarrage de Noxa"))
         self.assertTrue(update.newer("3.10.0", "3.9.2"))
         self.assertFalse(update.newer("3.6.1", "3.6.1"))
+        # a test version sorts after the stable one and before its own release
+        self.assertTrue(update.newer("5.0.0-beta.1", "4.5.4"))
+        self.assertTrue(update.newer("5.0.0-beta.2", "5.0.0-beta.1"))
+        self.assertTrue(update.newer("5.0.0", "5.0.0-beta.2"))
+        self.assertFalse(update.newer("5.0.0-beta.1", "5.0.0"))
+        self.assertTrue(update.newer("5.0.1", "5.0.0"))
         # Correctifs channel: a new commit with the same version number is an update
         with mock.patch.object(update, "SOURCE", src):
             self.assertEqual(update.set_channel("fixes"), {"branch": "fixes"})

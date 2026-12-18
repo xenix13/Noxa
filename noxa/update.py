@@ -66,7 +66,11 @@ def set_channel(branch):
 
 
 def _version_key(v):
-    return [int(x) if x.isdigit() else 0 for x in re.split(r"[.+-]", v)]
+    """5.0.0-beta.1 < 5.0.0-beta.2 < 5.0.0 < 5.0.1: a test version sorts before its release."""
+    main, _, pre = v.partition("-")
+    nums = [int(x) if x.isdigit() else 0 for x in re.split(r"[.+]", main)]
+    nums += [0] * (3 - len(nums))
+    return nums, (0, [int(x) if x.isdigit() else 0 for x in re.split(r"[.+]", pre)]) if pre else (1, [])
 
 
 def newer(latest, current):

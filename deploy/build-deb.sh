@@ -22,7 +22,7 @@ Package: noxa
 Provides: nexis
 Replaces: nexis
 Conflicts: nexis
-Version: $VERSION
+Version: ${VERSION//-/\~}
 Architecture: all
 Maintainer: Noxa <https://github.com/xenix13/Noxa>
 Depends: python3 (>= 3.9), ffmpeg, ca-certificates, cifs-utils, smbclient, systemd, passwd, openssl
