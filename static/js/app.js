@@ -1,6 +1,7 @@
 import { get, post, put, setUnauthorizedHandler } from './api.js';
 import { arrange, avatar, cancelImages, clear, episodeCode, errorBox, h, icon, img, spinner, toast } from './ui.js';
 import { renderLogin, renderSetup } from './views/auth.js';
+import { maybeStartTour } from './tour.js';
 import { renderProfiles } from './views/profiles.js';
 import { renderCollection, renderPlaylist, renderPlaylists, renderWatchlist } from './views/lists.js';
 import { renderDiscover } from './views/discover.js';
@@ -611,7 +612,10 @@ async function route() {
   } catch (e) {
     if (token === renderToken) clear(main, errorBox(e, route));
   }
-  if (token === renderToken) restoreScroll(backTo, token);
+  if (token === renderToken) {
+    restoreScroll(backTo, token);
+    maybeStartTour(state.me, page); // first visit of this account
+  }
 }
 
 // code of a device to accept (QR code scanned before signing in): shown again once signed in

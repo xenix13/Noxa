@@ -811,6 +811,11 @@ MIGRATIONS = [
     ALTER TABLE items ADD COLUMN imdb_votes INTEGER;
     CREATE INDEX items_imdb ON items(imdb_id);
     """,
+    # 36 (5.0): guided tour at the first visit; the accounts that already existed have found their way
+    """
+    INSERT OR IGNORE INTO prefs(user_id, data) SELECT id, '{}' FROM users;
+    UPDATE prefs SET data=json_set(CASE WHEN json_valid(data) THEN data ELSE '{}' END, '$.tour_seen', json('true'));
+    """,
 ]
 
 

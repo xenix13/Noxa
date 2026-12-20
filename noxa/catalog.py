@@ -87,6 +87,7 @@ DEFAULT_PREFS = {
     "card_quality": True,
     "card_new": True,
     "card_rating": False,
+    "tour_seen": False,  # guided tour of the first visit, done or skipped (set for the accounts made before 5.0)
     "wallpaper": "",
     "wallpaper_mode": "title",  # title (picture of a title), color, gradient, daily (one of your titles each day), upload
     "wallpaper_color": "#1d2a44",
@@ -193,7 +194,7 @@ def validate_prefs(data):
         elif k == "next_delay":
             ok = v in (0, 3, 5, 10, 15, 20, 30)
         elif k in ("autoplay_next", "auto_skip_intro", "auto_skip_recap", "show_continue", "hide_spoilers", "card_titles",
-                   "card_progress", "card_watched", "card_quality", "card_new", "card_rating"):
+                   "card_progress", "card_watched", "card_quality", "card_new", "card_rating", "tour_seen"):
             ok = isinstance(v, bool)
         elif k == "home_hero":
             ok = v in ("auto", "recent", "resume", "random", "watchlist", "none")

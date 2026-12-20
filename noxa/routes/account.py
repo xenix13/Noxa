@@ -185,7 +185,9 @@ def register(app, ctx, x):
     @app.route("POST", "/api/me/prefs/reset")
     def me_prefs_reset(req):
         """Back to the default settings (on all the linked servers)."""
-        db.run("INSERT INTO prefs(user_id,data) VALUES(?, '{}') ON CONFLICT(user_id) DO UPDATE SET data='{}'", (req.user["id"],))
+        # the guided tour stays done: it is not a setting
+        keep = json.dumps({"tour_seen": True} if get_prefs(req.user["id"]).get("tour_seen") else {})
+        db.run("INSERT INTO prefs(user_id,data) VALUES(?, ?) ON CONFLICT(user_id) DO UPDATE SET data=excluded.data", (req.user["id"], keep))
         return get_prefs(req.user["id"])
 
     @app.route("PUT", "/api/me/language")

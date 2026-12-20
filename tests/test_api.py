@@ -818,6 +818,40 @@ class SeanceTest(unittest.TestCase):
                                         "sub_font": "sans", "sub_color": "#ffffff", "sub_bg": "box", "sub_edge": "shadow",
                                         "sub_position": "bottom"})
 
+    def test_guided_tour_once_per_account(self):
+        """A new account sees the guided tour once; the accounts made before 5.0 do not (migration 36)."""
+        from noxa import db as dbm
+        import sqlite3, tempfile
+        self.admin.call("POST", "/api/admin/users", {"username": "visite", "password": "motdepasse9", "display_name": "Visite"})
+        c = Client(self.base)
+        c.call("POST", "/api/login", {"username": "visite", "password": "motdepasse9"})
+        st, me = c.call("GET", "/api/me")
+        self.assertEqual((st, me["prefs"]["tour_seen"]), (200, False))
+        self.assertTrue(c.call("PUT", "/api/me/prefs", {"tour_seen": True})[1]["tour_seen"])
+        self.assertEqual(c.call("PUT", "/api/me/prefs", {"tour_seen": "oui"})[0], 400)
+        # back to the default settings: the tour stays done
+        self.assertTrue(c.call("POST", "/api/me/prefs/reset")[1]["tour_seen"])
+        # migration on a database of the previous version: existing accounts count as having seen it
+        with tempfile.TemporaryDirectory() as d:
+            path = f"{d}/old.db"
+            old = dbm.MIGRATIONS[:]
+            try:
+                dbm.MIGRATIONS[:] = old[:35]
+                dbm.DB(path)
+            finally:
+                dbm.MIGRATIONS[:] = old
+            con = sqlite3.connect(path)
+            con.execute("INSERT INTO users(username, password_hash, display_name, created_at) VALUES('ancien', 'x', 'Ancien', 1)")
+            con.execute("INSERT INTO users(username, password_hash, display_name, created_at) VALUES('reglages', 'x', 'Réglages', 1)")
+            uid = con.execute("SELECT id FROM users WHERE username='reglages'").fetchone()[0]
+            con.execute("INSERT INTO prefs(user_id, data) VALUES(?, ?)", (uid, '{"accent": "#ff0000"}'))
+            con.commit()
+            con.close()
+            new = dbm.DB(path)
+            rows = {r["username"]: json.loads(r["data"]) for r in new.all(
+                "SELECT u.username, p.data FROM users u JOIN prefs p ON p.user_id=u.id")}
+            self.assertEqual(rows, {"ancien": {"tour_seen": True}, "reglages": {"accent": "#ff0000", "tour_seen": True}})
+
     def test_opinions_steer_suggestions(self):
         """Like / dislike / do not suggest: remembered per title, excluded from or taken into account in the suggestions."""
         from noxa import suggest

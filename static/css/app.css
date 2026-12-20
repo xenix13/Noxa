@@ -1886,3 +1886,19 @@ html.has-audio .bulk-bar { bottom: 108px; }
 .family-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 12px; }
 .family-row { display: flex; align-items: center; gap: 12px; }
 .family-row .grow { min-width: 0; }
+
+/* ---------- guided tour (first visit) ---------- */
+.tour { position: fixed; inset: 0; z-index: 400; }
+.tour-spot { position: fixed; border-radius: 12px; box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.62); outline: 2px solid var(--accent);
+  transition: left 0.25s, top 0.25s, width 0.25s, height 0.25s; pointer-events: none; }
+.tour.centered .tour-spot { left: 50%; top: 50%; width: 0; height: 0; outline: 0; }
+.tour-bubble { position: fixed; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 14px;
+  padding: 18px 18px 14px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45); transition: left 0.25s, top 0.25s; }
+.tour.centered .tour-bubble { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(420px, calc(100vw - 32px)); }
+.tour-title { margin: 0 0 6px; font-size: 18px; }
+.tour-text { margin: 0 0 12px; line-height: 1.5; color: var(--muted); }
+.tour-extra:empty { display: none; }
+.tour-extra { margin-bottom: 12px; }
+.tour-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tour-skip { background: transparent; }
+@media (prefers-reduced-motion: reduce) { .tour-spot, .tour-bubble { transition: none; } }

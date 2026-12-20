@@ -10,6 +10,7 @@ import { device, deviceName, modestDevice, setDevice } from '../device.js';
 import { shortcutsPanel } from '../keys.js';
 import { renderThemeStore, themePreview } from './themes.js';
 import { familyPanel } from './family.js';
+import { startTour } from '../tour.js';
 import { disablePush, enablePush, openPushSettings, pushCheckNow, pushState } from '../push.js';
 import { nativeApp } from '../install.js';
 
@@ -536,7 +537,8 @@ function accountPage(id, body, rerender) {
           toast(tr('Réglages par défaut rétablis'), 'ok');
           rerender();
         } catch (e) { toast(e.message, 'bad'); }
-      } }, tr('Revenir aux réglages par défaut')));
+      } }, tr('Revenir aux réglages par défaut')),
+      h('button.btn', { onclick: () => { location.hash = '#/'; setTimeout(() => startTour(state.me, { save: false }), 400); } }, tr('Revoir la visite guidée')));
     clear(body, profile, languagePanel, pinPanel, familyPanel(me, rerender), security, me.user.managed ? null : twoFactorPanel(rerender), resetPanel);
     return;
   }
