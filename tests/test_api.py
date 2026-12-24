@@ -410,6 +410,49 @@ class SeanceTest(unittest.TestCase):
         self.assertEqual(plan(mkv, caps=browser)["mode"], "copy")
         r = plan(mkv, caps=dict(native, containers={"mp4"}), audio_index=2)
         self.assertEqual((r["mode"], r["acopy"]), ("copy", True))  # remux: AC3 5.1 kept
+        # TV app: timestamps shifted so that no segment starts before zero; the browser keeps them as they are
+        cmd = build_command("/x.mkv", r, 0, "/tmp/out")
+        self.assertEqual(cmd[cmd.index("-output_ts_offset") + 1], "1")
+        self.assertNotIn("-output_ts_offset", build_command("/x.mkv", plan(mkv, caps=browser), 0, "/tmp/out"))
+
+    def test_tv_segments_never_start_before_zero(self):
+        """DTS 5.1 converted to AAC for the TV app: the first audio segment started at -1024 and ExoPlayer
+        stopped with "Top bit not zero: -1024" (real ffmpeg, start of the movie and after a seek)."""
+        import struct, glob
+        from noxa import media
+        from noxa.transcoder import build_command, plan
+        src = os.path.join(self.work, "dts51.mkv")
+        subprocess.run([media.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+                        "-f", "lavfi", "-i", "sine=f=440:r=48000", "-filter_complex", "[1:a]pan=5.1|c0=c0|c1=c0|c2=c0|c3=c0|c4=c0|c5=c0[a]",
+                        "-map", "0:v", "-map", "[a]", "-t", "14", "-c:v", "libx264", "-g", "48", "-c:a", "ac3", src], check=True)
+        caps = {"video": {"h264"}, "audio": {"aac"}, "containers": {"mp4"}, "native": True, "multichannel": True}
+        r = plan(media.probe(src), caps=caps)
+        self.assertEqual((r["mode"], r["acopy"]), ("copy", False))
+
+        def starts(path):
+            b, out, track = open(path, "rb").read(), [], None
+            def walk(off, end):
+                nonlocal track
+                while off + 8 <= end:
+                    size, kind = struct.unpack(">I4s", b[off:off + 8])
+                    if kind in (b"moof", b"traf"):
+                        walk(off + 8, off + size)
+                    elif kind == b"tfhd":
+                        track = struct.unpack(">I", b[off + 12:off + 16])[0]
+                    elif kind == b"tfdt":
+                        v1 = b[off + 8] == 1
+                        out.append((track, struct.unpack(">q" if v1 else ">i", b[off + 12:off + (20 if v1 else 16)])[0]))
+                    off += size or end
+            walk(0, len(b))
+            return out
+        for start in (0, 6):
+            out = os.path.join(self.work, f"tvseg{start}")
+            os.makedirs(out, exist_ok=True)
+            subprocess.run(build_command(src, r, start, out), check=True, capture_output=True)
+            first = os.path.join(out, "0.m4s")
+            values = starts(first)
+            self.assertEqual(len(values), 2, values)  # video and audio
+            self.assertTrue(all(v >= 0 for _t, v in values), values)
 
     def test_hardware_transcoding(self):
         """NVIDIA / VAAPI commands, refusal of a missing engine, automatic fallback to the processor."""
