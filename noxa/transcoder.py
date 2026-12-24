@@ -240,7 +240,7 @@ def plan(probe, audio_index=None, burn_index=None, quality="original", caps=None
             "audio_channels": (a or {}).get("channels") or 2, "audio_filter": audio_filter(a, algo, boost) if a else "",
             "burn_index": burn_index, "height": height, "kbps": kbps, "src_kbps": rate_kbps, "src_height": src_h,
             "src_width": (v or {}).get("width") or 0, "fps": fps, "seglen": seglen, "reasons": reasons,
-            "hdr": hdr, "tonemap": tonemap if tonemap in TONEMAPS else "hable"}
+            "hdr": hdr, "tonemap": tonemap if tonemap in TONEMAPS else "hable", "native": native}
 
 
 # Hardware transcoding, chosen by the administrator. Decoding by the card (automatic software fallback if
@@ -361,6 +361,12 @@ def build_command(path, p, start, out_dir, start_number=0, threads=0, hw=None):
             "-threads", str(threads if p["mode"] == "transcode" else 0)]
     seglen = p.get("seglen") or SEGMENT
     cmd += [*media_args(p, hw, seglen), "-start_at_zero"]
+    if p.get("native"):
+        # The AAC encoder starts 1024 samples before zero (and copied B-frames can decode before zero too):
+        # the TV app's player (ExoPlayer) refuses an fMP4 segment whose start time is negative ("Top bit not
+        # zero: -1024"). The same 1 s shift on every restart of the stream: its player aligns the first
+        # segment on the playlist, so positions do not change.
+        cmd += ["-output_ts_offset", "1"]
     seg_opt = "-hls_segment_options" if media.has_option("hls_segment_options") else "-hls_ts_options"
     cmd += ["-sn", "-dn", "-copyts", "-avoid_negative_ts", "disabled", "-max_muxing_queue_size", "2048",
             "-f", "hls", "-max_delay", "5000000", "-hls_time", f"{seglen:g}", "-hls_segment_type", "fmp4",
